@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>plot-editorial · 现代杂志风常规统计图画廊（A 撞色鲜明）</title>
+  <style>
+    :root { --bg: #F3F4F6; --card: #FFFFFF; --ink: #161B22; --muted: #525B56; --border: #E2E8F0; --accent: #002EA6; --accent2: #F26D13; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
+    header { background: #FFFFFF; border-bottom: 1px solid var(--border); padding: 24px 32px; }
+    .bar { display: flex; gap: 6px; margin-bottom: 10px; }
+    .bar span:first-child { width: 42px; height: 5px; background: var(--accent); border-radius: 2px; }
+    .bar span:last-child { width: 18px; height: 5px; background: var(--accent2); border-radius: 2px; }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    .sub { color: var(--muted); font-size: 13.5px; margin: 0; }
+    .filters { max-width: 1280px; margin: 18px auto 0; padding: 0 24px; display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip { border: 1px solid var(--border); background: #FFFFFF; color: var(--muted); padding: 5px 13px; border-radius: 999px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+    .chip.active { background: var(--accent); border-color: var(--accent); color: #FFFFFF; }
+    main { max-width: 1280px; margin: 18px auto 24px; padding: 0 24px 48px; display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 22px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: 0 2px 8px rgba(15,23,42,0.04); }
+    .card.hidden { display: none; }
+    .card-head { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .card-head h2 { margin: 0; font-size: 15px; }
+    .tag { font-family: Consolas, monospace; font-size: 12px; color: var(--accent); background: #EEF2FF; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+    .paper { background: #FFFFFF; padding: 18px; text-align: center; }
+    .paper img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+    .cap { padding: 10px 18px 14px; font-size: 12.5px; color: var(--muted); border-top: 1px solid #F1F5F9; }
+    @media (max-width: 640px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="bar"><span></span><span></span></div>
+    <h1>plot-editorial · 现代杂志风常规统计图（5 大类 21 套离线模板）</h1>
+    <p class="sub">默认色卡：A 撞色鲜明（克莱因蓝 #002EA6 × 爱马仕橙 #F26D13 × 马尔斯绿 #01847F） · 支持一键切换 B 杂志陶青 / C NPG / D Lancet / E Okabe-Ito / F 撞色沉稳 · 4 套锁定单向渐变 · 300 DPI 纯白论文纸面实测</p>
+  </header>
+
+  <nav class="filters" aria-label="模板分类筛选">
+    <button class="chip active" data-cat="all">全部 (21)</button>
+    <button class="chip" data-cat="ts">① 时序与结构 (4)</button>
+    <button class="chip" data-cat="sc">② 相关与散点 (4)</button>
+    <button class="chip" data-cat="rk">③ 排名与差值 (4)</button>
+    <button class="chip" data-cat="hm">④ 热图与极坐标/雷达 (5)</button>
+    <button class="chip" data-cat="ds">⑤ 分布与不确定性 (4)</button>
+  </nav>
+
+  <main>
+    <section class="card" data-cat="ts">
+      <div class="card-head"><h2>T1 · 分面淡影小多图（Small Multiples）</h2><span class="tag">时序演变</span></div>
+      <div class="paper"><img src="demo_outputs/t1_small_multiple_ghost.png" alt="T1" loading="lazy" /></div>
+      <div class="cap">3×3 网格高亮单个焦点主体，其余主体退为幽灵淡影作参照，配荣枯基准虚线与终点直标。</div>
+    </section>
+    <section class="card" data-cat="ts">
+      <div class="card-head"><h2>T2 · 柔性基准线分面面积图</h2><span class="tag">正负偏离</span></div>
+      <div class="paper"><img src="demo_outputs/t2_faceted_baseline_area.png" alt="T2" loading="lazy" /></div>
+      <div class="cap">相对动态趋势基准线做精确插值正负异色填充，多面板共享时间轴并直标峰值超额。</div>
+    </section>
+    <section class="card" data-cat="ts">
+      <div class="card-head"><h2>T3 · 直标堆叠结构演变 + 背景剪影对照</h2><span class="tag">结构占比</span></div>
+      <div class="paper"><img src="demo_outputs/t3_stacked_evolution_direct.png" alt="T3" loading="lazy" /></div>
+      <div class="cap">左栏堆叠总览末端防碰撞直标，右栏 2×2 分面叠加主导品类剪影轮廓做同期追赶对照。</div>
+    </section>
+    <section class="card" data-cat="ts">
+      <div class="card-head"><h2>T4 · 发散色阶时间棒棒糖</h2><span class="tag">长期距平</span></div>
+      <div class="paper"><img src="demo_outputs/t4_diverging_time_lollipop.png" alt="T4" loading="lazy" /></div>
+      <div class="cap">冷蓝至暖红发散色阶编码年度正负距平，配彩色水平参考线与杂志风弧线历史拐点注释。</div>
+    </section>
+
+    <section class="card" data-cat="sc">
+      <div class="card-head"><h2>C1 · 回归拟合 + 防重叠牵引标注散点</h2><span class="tag">OLS + 95% CI</span></div>
+      <div class="paper"><img src="demo_outputs/c1_regression_repel_scatter.png" alt="C1" loading="lazy" /></div>
+      <div class="cap">半透明带轮廓分组散点 + Statsmodels 对数回归与 95% 置信带 + 自动避让拟合线的防重叠标注。</div>
+    </section>
+    <section class="card" data-cat="sc">
+      <div class="card-head"><h2>C2 · 高叙事定制标注散点</h2><span class="tag">零图例叙事</span></div>
+      <div class="paper"><img src="demo_outputs/c2_editorial_callout_scatter.png" alt="C2" loading="lazy" /></div>
+      <div class="cap">水平背景参照色带划分常态区间，彩色标题替代图例，金色菱点配弧线箭头点明里程碑极值。</div>
+    </section>
+    <section class="card" data-cat="sc">
+      <div class="card-head"><h2>C3 · 多维气泡四象限诊断图</h2><span class="tag">4 维编码</span></div>
+      <div class="paper"><img src="demo_outputs/c3_annotated_bubble_quadrant.png" alt="C3" loading="lazy" /></div>
+      <div class="cap">气泡面积与体量严格线性映射，均值十字虚线划分四象限，按半径动态避让直标城市名称。</div>
+    </section>
+    <section class="card" data-cat="sc">
+      <div class="card-head"><h2>C4 · 全局总览 + 局部放大联动画布</h2><span class="tag">Zoom Insets</span></div>
+      <div class="paper"><img src="demo_outputs/c4_overview_zoom_facets.png" alt="C4" loading="lazy" /></div>
+      <div class="cap">非等比 GridSpec 联动布局，编号焦点框通过跨面板 ConnectionPatch 虚线直连右侧局部放大视图。</div>
+    </section>
+
+    <section class="card" data-cat="rk">
+      <div class="card-head"><h2>R1 · 有序发散阶梯色带排序图 + 边际 Rug</h2><span class="tag">双向差值</span></div>
+      <div class="paper"><img src="demo_outputs/r1_ordered_mirror_diverging.png" alt="R1" loading="lazy" /></div>
+      <div class="cap">阶梯发散背景色带编码偏离强度，0 轴白线切割，顶部叠加边际密度 Rug 并直标两端极值。</div>
+    </section>
+    <section class="card" data-cat="rk">
+      <div class="card-head"><h2>R2 · 区间哑铃对比图（Dumbbell Gap）</h2><span class="tag">前后配对</span></div>
+      <div class="paper"><img src="demo_outputs/r2_dumbbell_range_lollipop.png" alt="R2" loading="lazy" /></div>
+      <div class="cap">按绝对降幅严格降序排列，双色圆点 + 灰杆连接，叠加优化前后均值虚线与右侧精确 Δ 列。</div>
+    </section>
+    <section class="card" data-cat="rk">
+      <div class="card-head"><h2>R3 · 经济学人风排序横条图（单向渐变）</h2><span class="tag">blue_teal 渐变</span></div>
+      <div class="paper"><img src="demo_outputs/r3_editorial_ranked_barh.png" alt="R3" loading="lazy" /></div>
+      <div class="cap">严格归零降序 + 锁定 blue_teal 单向蓝青渐变（越大越深），长条内嵌反白字、短条外置深墨字。</div>
+    </section>
+    <section class="card" data-cat="rk">
+      <div class="card-head"><h2>R4 · 高亮斜率 / 排名跃迁图（Bump Chart）</h2><span class="tag">位次轨迹</span></div>
+      <div class="paper"><img src="demo_outputs/r4_highlighted_slope_bump.png" alt="R4" loading="lazy" /></div>
+      <div class="cap">仅高亮 3 条核心跃迁轨迹（克莱因蓝 / 爱马仕橙 / 马尔斯绿），其余 5 项退为灰影并首尾直标。</div>
+    </section>
+
+    <section class="card" data-cat="hm">
+      <div class="card-head"><h2>M1 · 点阵比例热图 + 极坐标径向组合</h2><span class="tag">结构 + 总量</span></div>
+      <div class="paper"><img src="demo_outputs/m1_heatmap_radial_combo.png" alt="M1" loading="lazy" /></div>
+      <div class="cap">左栏点阵热图同时用圆点面积与色阶编码内部占比，右栏极坐标径向柱呈现总量排行。</div>
+    </section>
+    <section class="card" data-cat="hm">
+      <div class="card-head"><h2>M2 · 分组极坐标环形柱状图</h2><span class="tag">分组排行</span></div>
+      <div class="paper"><img src="demo_outputs/m2_custom_circular_barplot.png" alt="M2" loading="lazy" /></div>
+      <div class="cap">内圈留白防中心挤压，组间自动留空隙与弧线标识，外围标签经防倒置算法自动旋转。</div>
+    </section>
+    <section class="card" data-cat="hm">
+      <div class="card-head"><h2>M3 · 分面下三角标注相关矩阵热图</h2><span class="tag">Pearson + p值</span></div>
+      <div class="paper"><img src="demo_outputs/m3_annotated_comparison_heatmap.png" alt="M3" loading="lazy" /></div>
+      <div class="cap">隐藏上三角去冗余，0 值居中发散色卡，单元格内按背景亮度自动切换黑白数值与显著性星号。</div>
+    </section>
+    <section class="card" data-cat="hm">
+      <div class="card-head"><h2>M4 · 二维核密度等高线分层热图</h2><span class="tag">2D KDE</span></div>
+      <div class="paper"><img src="demo_outputs/m4_editorial_2d_contour.png" alt="M4" loading="lazy" /></div>
+      <div class="cap">高斯核密度分层填充 + 柔和轮廓线 + 顶部与右侧边际密度曲线，彻底规避大样本散点遮挡。</div>
+    </section>
+    <section class="card" data-cat="hm">
+      <div class="card-head"><h2>M5 · 多指标综合评价雷达对比图</h2><span class="tag">TOPSIS / 雷达</span></div>
+      <div class="paper"><img src="demo_outputs/m5_multi_indicator_radar.png" alt="M5" loading="lazy" /></div>
+      <div class="cap">纯净多边形蛛网 + 半透明分层填充 + 差异线型轮廓与四象限智能对齐标签，适用于多方案综合能力评估。</div>
+    </section>
+
+    <section class="card" data-cat="ds">
+      <div class="card-head"><h2>D1 · 杂志风云雨图 + 统计检验括号</h2><span class="tag">Mann-Whitney</span></div>
+      <div class="paper"><img src="demo_outputs/d1_editorial_raincloud.png" alt="D1" loading="lazy" /></div>
+      <div class="cap">原始抖动散点 + 极简箱线 + 均值菱标 + 右侧半小提琴核密度，直观揭示多峰分布与组间显著性。</div>
+    </section>
+    <section class="card" data-cat="ds">
+      <div class="card-head"><h2>D2 · 多组重叠山脊密度图（Ridgeline）</h2><span class="tag">分布迁移</span></div>
+      <div class="paper"><img src="demo_outputs/d2_editorial_ridgeline.png" alt="D2" loading="lazy" /></div>
+      <div class="cap">纵向微重叠核密度山脊配白边分离，中位竖线追踪分布右移，尾部极端高温占比右侧直标。</div>
+    </section>
+    <section class="card" data-cat="ds">
+      <div class="card-head"><h2>D3 · 回归系数森林图（双层 CI）</h2><span class="tag">50% + 95% CI</span></div>
+      <div class="paper"><img src="demo_outputs/d3_coefficient_forest_plot.png" alt="D3" loading="lazy" /></div>
+      <div class="cap">粗细双层置信区间条 + 零效应虚线 + 正/负/不显著三色语义分流 + 右侧等宽精确数值列。</div>
+    </section>
+    <section class="card" data-cat="ds">
+      <div class="card-head"><h2>D4 · 多层次不确定性预测扇形带</h2><span class="tag">50 / 80 / 95%</span></div>
+      <div class="paper"><img src="demo_outputs/d4_uncertainty_fan_ribbon.png" alt="D4" loading="lazy" /></div>
+      <div class="cap">历史实测与蒙特卡洛 600 次推演衔接，三层递减透明扇面 + 淡抽样轨迹 + 右端区间分界直标。</div>
+    </section>
+  </main>
+
+  <script>
+    const chips = document.querySelectorAll('.chip');
+    const cards = document.querySelectorAll('.card');
+    chips.forEach(btn => {
+      btn.addEventListener('click', () => {
+        chips.forEach(c => c.classList.remove('active'));
+        btn.classList.add('active');
+        const cat = btn.dataset.cat;
+        cards.forEach(card => {
+          card.classList.toggle('hidden', cat !== 'all' && card.dataset.cat !== cat);
+        });
+      });
+    });
+  </script>
+</body>
+</html>

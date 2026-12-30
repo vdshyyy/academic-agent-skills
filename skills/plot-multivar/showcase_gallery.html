@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Multivariate Viz · 多元统计、降维与高阶关联画廊（A 撞色鲜明）</title>
+  <style>
+    :root { --bg: #F3F4F6; --card: #FFFFFF; --ink: #161B22; --muted: #525B56; --border: #E2E8F0; --accent: #002EA6; --accent2: #F26D13; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
+    header { background: #FFFFFF; border-bottom: 1px solid var(--border); padding: 24px 32px; }
+    .bar { display: flex; gap: 6px; margin-bottom: 10px; }
+    .bar span:first-child { width: 42px; height: 5px; background: var(--accent); border-radius: 2px; }
+    .bar span:last-child { width: 18px; height: 5px; background: var(--accent2); border-radius: 2px; }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    .sub { color: var(--muted); font-size: 13.5px; margin: 0; }
+    main { max-width: 1280px; margin: 24px auto; padding: 0 24px 48px; display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 22px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: 0 2px 8px rgba(15,23,42,0.04); }
+    .card-head { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .card-head h2 { margin: 0; font-size: 15px; }
+    .tag { font-family: Consolas, monospace; font-size: 12px; color: var(--accent); background: #EEF2FF; padding: 2px 8px; border-radius: 999px; }
+    .paper { background: #FFFFFF; padding: 18px; text-align: center; }
+    .paper img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+    .cap { padding: 10px 18px 14px; font-size: 12.5px; color: var(--muted); border-top: 1px solid #F1F5F9; }
+    @media (max-width: 640px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="bar"><span></span><span></span></div>
+    <h1>plot-multivar · 多元统计、降维与高阶关联（9 套全离线模板）</h1>
+    <p class="sub">默认色卡：A 撞色鲜明（克莱因蓝 × 爱马仕橙 × 马尔斯绿） · 排序渐变：蓝青主力（可切石榴红 / 烟墨灰 / 绿黄） · 300 DPI 纯白论文纸面实测</p>
+  </header>
+  <main>
+    <section class="card">
+      <div class="card-head"><h2>mv1 · PCA 双标图（95% 置信椭圆 + 边际密度 + 载荷）</h2><span class="tag">PCA Biplot</span></div>
+      <div class="paper"><img src="demo_outputs/mv1_pca_biplot_ellipse.png" alt="mv1" /></div>
+      <div class="cap">协方差特征分解精确 95% 置信椭圆、上/右双边际分组密度、标准化变量载荷箭头与防压线描边直标。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>mv2 · 分层聚类热图（Clustermap）</h2><span class="tag">Ward 双向聚类</span></div>
+      <div class="paper"><img src="demo_outputs/mv2_clustermap_annotated.png" alt="mv2" /></div>
+      <div class="cap">纯 SciPy/Matplotlib 行列双向树状图 + 顶部分组色带注释 + 0 居中发散热图（免装 PyComplexHeatmap）。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>mv3 · Mantel 检验网络相关热图</h2><span class="tag">linkET 顶刊风</span></div>
+      <div class="paper"><img src="demo_outputs/mv3_mantel_network_heatmap.png" alt="mv3" /></div>
+      <div class="cap">右上三角环境相关面积/色块矩阵 + 左下角多响应因子平滑贝塞尔 Mantel 显著性网络连线。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>mv4 · 双指标对角分割三角热图</h2><span class="tag">BH-FDR 校正</span></div>
+      <div class="paper"><img src="demo_outputs/mv4_split_diagonal_corrmat.png" alt="mv4" /></div>
+      <div class="cap">上三角色块与相关系数数值、下三角气泡面积映射 |ρ| 与 BH-FDR 校正星号、对角线直标变量名。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>mv5 · 三元成分图（Ternary Plot）</h2><span class="tag">纯投影零外挂</span></div>
+      <div class="paper"><img src="demo_outputs/mv5_ternary_composition.png" alt="mv5" /></div>
+      <div class="cap">等边三角形精确重心投影 + 三轴 20% 网格刻度 + 分组散点与 2D 核密度等值线轮廓（免装 mpltern）。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>mv6 · 因子/PCA 碎石图 + 载荷热图双联</h2><span class="tag">Kaiser 准则</span></div>
+      <div class="paper"><img src="demo_outputs/mv6_scree_loadings_combo.png" alt="mv6" /></div>
+      <div class="cap">左栏蓝青渐变特征值排序柱 + Kaiser λ=1 基准与累计方差标注；右栏前 4 主成分载荷发散热图。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>mv7 · 结构方程 SEM 路径图 + 效应分解双联</h2><span class="tag">直接/中介/总效应</span></div>
+      <div class="paper"><img src="demo_outputs/mv7_sem_path_effects.png" alt="mv7" /></div>
+      <div class="cap">左栏标准化路径拓扑（实线正向/虚线负向 + β 与星号 + R² + 拟合指标）；右栏蓝青渐变标准化效应分解。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>mv8 · RDA 冗余分析约束排序三标图</h2><span class="tag">置换检验 R²</span></div>
+      <div class="paper"><img src="demo_outputs/mv8_rda_triplot.png" alt="mv8" /></div>
+      <div class="cap">精确 OLS 投影 + SVD 约束排序，同图呈现样本 95% 置信椭圆、解释变量虚线箭头、响应指标实线箭头与 499 次置换检验。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>mv9 · 分组散点矩阵 + 无缝相关热图组合</h2><span class="tag">Pairs + Corr</span></div>
+      <div class="paper"><img src="demo_outputs/mv9_pairs_corr_combo.png" alt="mv9" /></div>
+      <div class="cap">下三角分组散点与回归趋势线、对角分组核密度曲线、上三角无缝发散相关热图与显著性星号。</div>
+    </section>
+  </main>
+</body>
+</html>

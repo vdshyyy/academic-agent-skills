@@ -1,0 +1,71 @@
+# Editorial Dark — Deep charcoal theme for dark PPT & executive briefings
+# High-contrast luminous accents on #1E1E24 canvas (WCAG >= 4.5:1)
+
+figure.facecolor: 1E1E24
+figure.edgecolor: 1E1E24
+figure.dpi: 150
+figure.figsize: 9.2, 5.8
+figure.titlesize: 18
+figure.titleweight: bold
+
+axes.facecolor: 1E1E24
+axes.edgecolor: 454758
+axes.linewidth: 0.8
+axes.grid: True
+axes.grid.axis: y
+axes.grid.which: major
+axes.axisbelow: True
+axes.spines.top: False
+axes.spines.right: False
+axes.spines.left: False
+axes.spines.bottom: True
+axes.labelcolor: B8B4AC
+axes.labelsize: 10.0
+axes.labelpad: 7
+axes.titlesize: 11.5
+axes.titleweight: bold
+axes.titlecolor: F3EFE6
+axes.titlelocation: left
+axes.titlepad: 10
+axes.unicode_minus: False
+axes.prop_cycle: cycler('color', ['4EA8DE', 'E76F51', '38B2AC', 'F4B942', 'B185DB', '9CA3AF'])
+
+grid.color: 343644
+grid.linestyle: -
+grid.linewidth: 0.65
+grid.alpha: 0.9
+
+xtick.color: 9191A0
+xtick.labelsize: 9.0
+xtick.major.size: 3.5
+xtick.major.width: 0.7
+xtick.major.pad: 5
+xtick.direction: out
+
+ytick.color: 9191A0
+ytick.labelsize: 9.0
+ytick.major.size: 0.0
+ytick.major.width: 0.0
+ytick.major.pad: 6
+
+lines.linewidth: 2.2
+lines.markersize: 5.5
+lines.solid_capstyle: round
+patch.linewidth: 0.8
+
+legend.frameon: False
+legend.fontsize: 9.0
+legend.labelcolor: B8B4AC
+legend.handlelength: 1.6
+
+text.color: F3EFE6
+font.family: sans-serif
+font.size: 9.5
+
+savefig.dpi: 300
+savefig.facecolor: 1E1E24
+savefig.edgecolor: 1E1E24
+savefig.bbox: standard
+pdf.fonttype: 42
+ps.fonttype: 42
+svg.fonttype: none

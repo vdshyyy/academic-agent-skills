@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sci Paper Viz · 顶刊多面板与经典统计诊断画廊（A 撞色鲜明）</title>
+  <style>
+    :root { --bg: #F3F4F6; --card: #FFFFFF; --ink: #161B22; --muted: #525B56; --border: #E2E8F0; --accent: #002EA6; --accent2: #F26D13; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
+    header { background: #FFFFFF; border-bottom: 1px solid var(--border); padding: 24px 32px; }
+    .bar { display: flex; gap: 6px; margin-bottom: 10px; }
+    .bar span:first-child { width: 42px; height: 5px; background: var(--accent); border-radius: 2px; }
+    .bar span:last-child { width: 18px; height: 5px; background: var(--accent2); border-radius: 2px; }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    .sub { color: var(--muted); font-size: 13.5px; margin: 0; }
+    main { max-width: 1280px; margin: 24px auto; padding: 0 24px 48px; display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 22px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: 0 2px 8px rgba(15,23,42,0.04); }
+    .card-head { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .card-head h2 { margin: 0; font-size: 15px; }
+    .tag { font-family: Consolas, monospace; font-size: 12px; color: var(--accent); background: #EEF2FF; padding: 2px 8px; border-radius: 999px; }
+    .paper { background: #FFFFFF; padding: 18px; text-align: center; }
+    .paper img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+    .cap { padding: 10px 18px 14px; font-size: 12.5px; color: var(--muted); border-top: 1px solid #F1F5F9; }
+    .dual { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: center; }
+    @media (max-width: 640px) { main { grid-template-columns: 1fr; } .dual { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="bar"><span></span><span></span></div>
+    <h1>Sci Paper Viz · 顶刊多面板与经典统计诊断（8 套全离线模板）</h1>
+    <p class="sub">默认色卡：A 撞色鲜明（克莱因蓝 #002EA6 × 爱马仕橙 #F26D13 × 马尔斯绿 #01847F） · 支持一键切换 B 杂志陶青 / C NPG / D Lancet / E Okabe-Ito / F 撞色沉稳 · 300 DPI 纯白论文纸面实测</p>
+  </header>
+  <main>
+    <section class="card">
+      <div class="card-head"><h2>s1 · 顶刊非等比多面板组合（a / b / c / d）</h2><span class="tag">183 mm 双栏</span></div>
+      <div class="paper"><img src="demo_outputs/s1_multipanel_asymmetric.png" alt="s1" /></div>
+      <div class="cap">Nature/SCI 非等比 GridSpec 复合主图：时序误差带 + 终点显著性箱线 + OLS 回归 CI + 贡献度条形，单图讲完完整证据链。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>s2 · 分组统计检验与自动显著性括号</h2><span class="tag">Kruskal + MW</span></div>
+      <div class="paper"><img src="demo_outputs/s2_anova_posthoc_brackets.png" alt="s2" /></div>
+      <div class="cap">半小提琴 + 极简箱线 + 原始抖动散点 + 均值菱标 + Bonferroni 校正显著性括号，严格截断物理定义域刻度（≤ 100）。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>s3 · 统计学回归诊断四联图</h2><span class="tag">OLS 诊断</span></div>
+      <div class="paper"><img src="demo_outputs/s3_regression_diagnostics_4panel.png" alt="s3" /></div>
+      <div class="cap">Residuals vs Fitted（LOWESS）、Normal Q-Q（95% 包络 + Shapiro-Wilk）、Scale-Location、Leverage + Cook 距离等值线。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>s4 · Bland-Altman 一致性分析图</h2><span class="tag">方法一致性</span></div>
+      <div class="paper"><img src="demo_outputs/s4_bland_altman_agreement.png" alt="s4" /></div>
+      <div class="cap">均值差 Bias 与 ±1.96 SD 一致性界限、95% CI 置信阴影带、界外点高亮与右侧差值核密度边际分布。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>s5 · Kaplan-Meier 生存曲线 + 风险表</h2><span class="tag">纯 SciPy 零外挂</span></div>
+      <div class="paper"><img src="demo_outputs/s5_kaplan_meier_risktable.png" alt="s5" /></div>
+      <div class="cap">精确 KM 阶梯估计 + Greenwood 95% CI + 删失竖标 + 对齐底部 At-risk 风险人数表 + Mantel-Haenszel Log-rank 检验。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>s6 · 效应量–显著性火山图</h2><span class="tag">高维筛选</span></div>
+      <div class="paper"><img src="demo_outputs/s6_volcano_effect_significance.png" alt="s6" /></div>
+      <div class="cap">双阈值虚线（|Effect| ≥ 1.0, p < 0.05）、正向/负向/不显著三色语义分流与 Top 显著点防压线描边标注。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>s7 · Gardner-Altman 配对估算双联图</h2><span class="tag">Bootstrap CI</span></div>
+      <div class="paper"><img src="demo_outputs/s7_paired_estimation_plot.png" alt="s7" /></div>
+      <div class="cap">左栏展示个体前后配对连线与 Mean±SD，右栏展示 5000 次 Bootstrap 均值差核密度、95% CI 与 Cohen's dz 效应量。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>s8 · 灰度印刷友好多曲线误差带（彩图 + 灰度复核）</h2><span class="tag">三重编码</span></div>
+      <div class="paper dual">
+        <img src="demo_outputs/s8_grayscale_safe_multiline.png" alt="s8 color" />
+        <img src="demo_outputs/s8_grayscale_safe_multiline_grayscale.png" alt="s8 gray" />
+      </div>
+      <div class="cap">颜色 + 线型 + 标记三重编码与右端直标，同时自动导出黑白印刷模拟图确认灰度下依然清晰可辨。</div>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Network &amp; Flow Viz · 关系网络、流向与集合交集画廊（A 撞色鲜明）</title>
+  <style>
+    :root { --bg: #F3F4F6; --card: #FFFFFF; --ink: #161B22; --muted: #525B56; --border: #E2E8F0; --accent: #002EA6; --accent2: #F26D13; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
+    header { background: #FFFFFF; border-bottom: 1px solid var(--border); padding: 24px 32px; }
+    .bar { display: flex; gap: 6px; margin-bottom: 10px; }
+    .bar span:first-child { width: 42px; height: 5px; background: var(--accent); border-radius: 2px; }
+    .bar span:last-child { width: 18px; height: 5px; background: var(--accent2); border-radius: 2px; }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    .sub { color: var(--muted); font-size: 13.5px; margin: 0; }
+    main { max-width: 1280px; margin: 24px auto; padding: 0 24px 48px; display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 22px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: 0 2px 8px rgba(15,23,42,0.04); }
+    .card-head { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .card-head h2 { margin: 0; font-size: 15px; }
+    .tag { font-family: Consolas, monospace; font-size: 12px; color: var(--accent); background: #EEF2FF; padding: 2px 8px; border-radius: 999px; }
+    .paper { background: #FFFFFF; padding: 18px; text-align: center; }
+    .paper img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+    .cap { padding: 10px 18px 14px; font-size: 12.5px; color: var(--muted); border-top: 1px solid #F1F5F9; }
+    @media (max-width: 640px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="bar"><span></span><span></span></div>
+    <h1>Network &amp; Flow Viz · 关系网络、流向迁移与集合交集（5 套全离线模板）</h1>
+    <p class="sub">默认色卡：A 撞色鲜明（克莱因蓝 × 爱马仕橙 × 马尔斯绿） · 排序渐变：蓝青主力（可切石榴红 / 烟墨灰 / 绿黄） · 300 DPI 纯白论文纸面实测</p>
+  </header>
+  <main>
+    <section class="card">
+      <div class="card-head"><h2>nf1 · 多级桑基图 / 冲击图（Sankey / Alluvial）</h2><span class="tag">三次贝塞尔丝带</span></div>
+      <div class="paper"><img src="demo_outputs/nf1_sankey_alluvial.png" alt="nf1" /></div>
+      <div class="cap">三阶段流向守恒布局、平滑贝塞尔丝带与节点占比直标，清晰呈现跨阶段流量与结构迁移。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>nf2 · 关系和弦图（Chord Diagram）</h2><span class="tag">纯 Matplotlib 零外挂</span></div>
+      <div class="paper"><img src="demo_outputs/nf2_chord_diagram.png" alt="nf2" /></div>
+      <div class="cap">外圈按总量分配扇区弧长 + 防倒置外圈标签 + 指向圆心的平滑双向贝塞尔流向弦（免装 pyCirclize）。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>nf3 · UpSet 集合交集图（替代多组韦恩图）</h2><span class="tag">统一蓝青渐变</span></div>
+      <div class="paper"><img src="demo_outputs/nf3_upset_intersections.png" alt="nf3" /></div>
+      <div class="cap">上方交集规模柱 + 下方成员归属点阵连线 + 左侧单集合规模柱，全图统一蓝青单渐变（免装 UpSetPlot）。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>nf4 · 共现 / 关联社区网络图</h2><span class="tag">NetworkX 社区光晕</span></div>
+      <div class="paper"><img src="demo_outputs/nf4_community_network.png" alt="nf4" /></div>
+      <div class="cap">社区着色与柔和凸包光晕、节点大小映射加权度中心性、弧形边宽映射共现权重与防压线描边直标。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>nf5 · 层级嵌套矩形树图（Treemap）</h2><span class="tag">替代多环饼图</span></div>
+      <div class="paper"><img src="demo_outputs/nf5_treemap_hierarchy.png" alt="nf5" /></div>
+      <div class="cap">纯 Python 均衡递归矩形划分、一级色区标题条 + 二级同系明度递减填充与自动反色直标（免装 squarify）。</div>
+    </section>
+  </main>
+</body>
+</html>

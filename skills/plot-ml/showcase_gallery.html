@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ML Eval &amp; XAI Viz · 机器学习评估与可解释性画廊（A 撞色鲜明）</title>
+  <style>
+    :root { --bg: #F3F4F6; --card: #FFFFFF; --ink: #161B22; --muted: #525B56; --border: #E2E8F0; --accent: #002EA6; --accent2: #F26D13; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Microsoft YaHei", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
+    header { background: #FFFFFF; border-bottom: 1px solid var(--border); padding: 24px 32px; }
+    .bar { display: flex; gap: 6px; margin-bottom: 10px; }
+    .bar span:first-child { width: 42px; height: 5px; background: var(--accent); border-radius: 2px; }
+    .bar span:last-child { width: 18px; height: 5px; background: var(--accent2); border-radius: 2px; }
+    h1 { margin: 0 0 6px; font-size: 22px; }
+    .sub { color: var(--muted); font-size: 13.5px; margin: 0; }
+    main { max-width: 1280px; margin: 24px auto; padding: 0 24px 48px; display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 22px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: 0 2px 8px rgba(15,23,42,0.04); }
+    .card-head { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .card-head h2 { margin: 0; font-size: 15px; }
+    .tag { font-family: Consolas, monospace; font-size: 12px; color: var(--accent); background: #EEF2FF; padding: 2px 8px; border-radius: 999px; }
+    .paper { background: #FFFFFF; padding: 18px; text-align: center; }
+    .paper img { max-width: 100%; height: auto; display: block; margin: 0 auto; }
+    .cap { padding: 10px 18px 14px; font-size: 12.5px; color: var(--muted); border-top: 1px solid #F1F5F9; }
+    @media (max-width: 640px) { main { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="bar"><span></span><span></span></div>
+    <h1>plot-ml · 机器学习评估与可解释性（10 套全离线模板）</h1>
+    <p class="sub">默认色卡：A 撞色鲜明（克莱因蓝 #002EA6 × 爱马仕橙 #F26D13 × 马尔斯绿 #01847F） · 支持一键切换 B 杂志陶青 / C NPG / D Lancet / E Okabe-Ito / F 撞色沉稳 · 300 DPI 纯白论文纸面实测</p>
+  </header>
+  <main>
+    <section class="card">
+      <div class="card-head"><h2>ml1 · 多模型 ROC + PR 双联曲线</h2><span class="tag">Bootstrap 95% CI</span></div>
+      <div class="paper"><img src="demo_outputs/ml1_roc_pr_combo.png" alt="ml1" /></div>
+      <div class="cap">左栏多模型 ROC（主模型带 Bootstrap 95% 置信带），右栏不平衡场景 PR 曲线 + 等 F1 参考线与正类基线。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>ml2 · 归一化混淆矩阵 + 概率校准曲线</h2><span class="tag">Brier &amp; ECE</span></div>
+      <div class="paper"><img src="demo_outputs/ml2_confusion_calibration.png" alt="ml2" /></div>
+      <div class="cap">左栏行归一化百分比与样本数双标注，右栏 Reliability Diagram 对比校准前后与底部预测概率分布直方图。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>ml3 · 真实–预测密度散点与双边际分布</h2><span class="tag">R² / RMSE / MAE</span></div>
+      <div class="paper"><img src="demo_outputs/ml3_regression_parity_residual.png" alt="ml3" /></div>
+      <div class="cap">1:1 理想线 + ±10% 误差带 + KDE 密度着色 + 上/右双边际直方图与核心回归指标卡片。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>ml4 · 泰勒图（Taylor Diagram）</h2><span class="tag">极坐标三指标</span></div>
+      <div class="paper"><img src="demo_outputs/ml4_taylor_diagram.png" alt="ml4" /></div>
+      <div class="cap">纯 Matplotlib 极坐标同图展示相关系数 r、归一化标准差 σ 与中心化 RMSE 等值弧，一键对比 6 个预测模型。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>ml5 · 学习曲线 + 超参数验证曲线双联</h2><span class="tag">5 折交叉验证</span></div>
+      <div class="paper"><img src="demo_outputs/ml5_learning_validation_curve.png" alt="ml5" /></div>
+      <div class="cap">真实 scikit-learn 交叉验证训练/验证 ±1 SD 带、泛化差距标注与最优超参数竖线高亮。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>ml6 · SHAP 全局归因双联图（条形 + 蜂群）</h2><span class="tag">零外挂兼容 shap</span></div>
+      <div class="paper"><img src="demo_outputs/ml6_shap_beeswarm_bar.png" alt="ml6" /></div>
+      <div class="cap">左栏平均 |SHAP| 全局重要性，右栏按特征取值低→高发散着色的密度蜂群分布，可直接传入真实 shap_values 数组。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>ml7 · SHAP 依赖阈值 + 1D PDP / ICE 双联</h2><span class="tag">非线性拐点</span></div>
+      <div class="paper"><img src="demo_outputs/ml7_shap_dependence_pdp.png" alt="ml7" /></div>
+      <div class="cap">左栏单特征 SHAP 散点 + LOWESS 阈值拐点 + 交互特征着色；右栏 45 条 ICE 个体曲线 + 均值 PDP 与底部样本 Rug。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>ml8 · 消融实验 + 参数敏感性龙卷风图</h2><span class="tag">Ablation + Tornado</span></div>
+      <div class="paper"><img src="demo_outputs/ml8_ablation_tornado_sensitivity.png" alt="ml8" /></div>
+      <div class="cap">左栏逐模块消融相对跌落直标，右栏单因素 ±20% 扰动双向排序龙卷风图。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>ml9 · 2D PDP 双变量交互偏依赖等高线</h2><span class="tag">2D PDP + 边际</span></div>
+      <div class="paper"><img src="demo_outputs/ml9_2d_pdp_interaction_contour.png" alt="ml9" /></div>
+      <div class="cap">纯 scikit-learn 计算二维交互偏依赖曲面，叠加协同跃升阈值十字、上/右一维边际效应与样本分位 Rug。</div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>ml10 · SHAP 特征交互作用矩阵 + Top 8 排榜</h2><span class="tag">SHAP Interaction</span></div>
+      <div class="paper"><img src="demo_outputs/ml10_shap_interaction_matrix.png" alt="ml10" /></div>
+      <div class="cap">左栏下三角主效应与交互强度矩阵（右上空区内嵌色条），右栏统一蓝青渐变排序 Top 8 强交互特征对。</div>
+    </section>
+  </main>
+</body>
+</html>

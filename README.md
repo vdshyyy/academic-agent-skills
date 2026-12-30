@@ -1,0 +1,99 @@
+# Academic Agent Skills (`academic-agent-skills`)
+
+一套面向 **统计学、科研实证、学术可视化、中文 Office 排版与数学建模竞赛** 的开源 AI Agent Skills 套件——共 **16 个活跃 Skill + 2 个静默共享库**，遵循开放 [Agent Skills](https://agentskills.io/) 标准（`SKILL.md`），兼容 **Antigravity、Claude Code、Codex、Cursor** 等主流 Agent。
+
+所有 Skill 均已通过 **12 组高危相邻技能双向防撞车锁死**（零误触发、零死链），强调 **离线纯 Python 可复现、确定性脚本校验、强制视觉目检与无损 Office 渲染**。
+
+---
+
+## 一、技能全家福（16 Active + 2 Silent Shared Libraries）
+
+### 1. 视觉与科研绘图全家桶（7 Skills + `viz-shared`）
+统一共享 `skills/viz-shared/viz_core.py` 配色与渐变引擎（**默认 A 撞色鲜明 / 次选 B 杂志陶青 / 备选 NPG·Lancet·Okabe-Ito·撞色沉稳 + 4 套锁定单向渐变**），自动视觉质检输出 300 DPI PNG + 可编辑 PDF/SVG：
+
+| Skill | 定位与覆盖场景 |
+|---|---|
+| [`plot-editorial`](skills/plot-editorial/SKILL.md) | **日常首选**：现代杂志风静态统计图（21 套离线模板：时序、回归散点、哑铃/斜率/排名、热图/雷达、云雨/山脊/森林/预测扇形带） |
+| [`plot-sci`](skills/plot-sci/SKILL.md) | **顶刊多面板 & 经典统计诊断**：a/b/c/d 非等比拼版、回归四联诊断、Bland-Altman、KM 生存曲线+风险表、火山图、配对估算、自动显著性括号 |
+| [`plot-ml`](skills/plot-ml/SKILL.md) | **机器学习评估 & XAI**：多模型 ROC+PR、混淆矩阵+校准、泰勒图、学习/验证曲线、SHAP 蜂群与交互矩阵、1D/2D PDP/ICE、消融与敏感性龙卷风 |
+| [`plot-multivar`](skills/plot-multivar/SKILL.md) | **多元统计与降维**：PCA/PCoA/RDA 置信椭圆双标/三标、Clustermap 分层聚类热图、Mantel 网络热图、双指标三角热图、三元图、碎石载荷、实证 SEM 路径 |
+| [`plot-network`](skills/plot-network/SKILL.md) | **关系网络与多对多流向**：多级桑基/冲击图、关系和弦图、UpSet 集合交集、NetworkX 社区网络、矩形树图 |
+| [`plot-diagram`](skills/plot-diagram/SKILL.md) | **5 类统计学学术图引擎**（彻底替代传统“方框+菱形+箭头”流程图）：① 样本清洗队列流失图、② 分层管道架构图、③ 纯理论因果 DAG / PGM 状态空间图、④ 3–5 步极简卡片、⑤ 学术三线伪代码框 |
+| [`plot-wolfram`](skills/plot-wolfram/SKILL.md) | **高难解析数学图兜底**：仅在含奇点/渐近线、隐函数、复杂 3D 曲面、ODE 相图或需符号求导标注时调用本机 Mathematica / WolframScript |
+
+#### `plot-diagram` 5 类学术图实拍效果预览
+
+<p align="center">
+  <img src="skills/plot-diagram/showcase/01_cohort_sankey.png" width="48%" alt="Cohort Attrition Flow" />
+  <img src="skills/plot-diagram/showcase/02_layered_pipeline.png" width="48%" alt="Layered Pipeline" />
+</p>
+<p align="center">
+  <img src="skills/plot-diagram/showcase/03_causal_dag.png" width="48%" alt="Causal DAG" />
+  <img src="skills/plot-diagram/showcase/05_pseudocode_smc.png" width="48%" alt="Academic Pseudocode Box" />
+</p>
+
+---
+
+### 2. 数据体检与统计推断（2 Skills）
+
+| Skill | 定位与核心能力 |
+|---|---|
+| [`stat-clean`](skills/stat-clean/SKILL.md) | **两段式脏表体检 + 可控清洗**：只读体检（MCAR/MAR 缺失、IQR+Z-score 异常、`-999/9999` 哨兵值、脏数值文本、非法日期、分类大小写分裂、质量评分）→ 确认口径后生成净表 + 逐列留痕《清洗日志.md》+ 泄漏审计 |
+| [`stat-test`](skills/stat-test/SKILL.md) | **科研统计假设检验全流程**：研究设计选型、前提假设诊断（正态/方差齐/BP/DW/VIF）、参数/Welch/非参/HC3 稳健推断、必报效应量与 95% CI、统计功效分析与论文三线表汇报（基于 `pingouin` + `scipy` + `statsmodels`） |
+
+---
+
+### 3. 中文 Office 学术排版与演示（3 Skills）
+
+| Skill | 定位与核心能力 |
+|---|---|
+| [`office-word`](skills/office-word/SKILL.md) | **中文学术 Word (`.docx`) 创建与无损编辑**：原生可编辑 OMML 数学公式、标准三线表、三线学术伪代码框、GB/T 7714 参考文献、批注/修订 + Windows Word COM 原生刷新目录域/导 PDF/逐页 PNG 目检 |
+| [`office-ppt-tpl`](skills/office-ppt-tpl/SKILL.md) | **PPT 模板无损套版**：只替换文字不动设计师原版式，带出框检测与 PowerPoint COM 逐页渲染校验（仓库保留完整 MIT 源码与 21 套版式元数据；为防仓库臃肿及尊重非商用素材声明，二进制 `.pptx` 模板未打包，可直接传入自有 `.pptx`） |
+| [`office-ppt-free`](skills/office-ppt-free/SKILL.md) | **无模板自由拼版 + 反 AI 味**：`python-pptx` 按 JSON 自由排版（15 种页型 + `editorial`/`vivid` 主题 + 等比插图），适合“代码 + 结果图”定制技术答辩 |
+
+---
+
+### 4. 数学建模竞赛四巨头（4 Skills + `math-shared`）
+
+| Skill | 角色与职责 |
+|---|---|
+| [`math-modeler`](skills/math-modeler/SKILL.md) | **建模手**：审题拆解、12 类数学本质选型矩阵（国赛 CUMCM / 美赛 MCM-ICM 双轨）、衔接 `stat-clean` / `stat-test`、输出《题目分析报告.md》与《术语表格.md》 |
+| [`math-coder`](skills/math-coder/SKILL.md) | **编程手**：Python/MATLAB 求解实现、现代优化求解（CVXPY + HiGHS / SciPy / SymPy）与灵敏度扫描、直连 7 大 `plot-*` 视觉引擎、生成复现清单与 `frozen_numbers.json` 权威数值账本 |
+| [`math-writer`](skills/math-writer/SKILL.md) | **论文手**：Claim-Evidence 证据锁死写作、直连 `office-word` 原生 Word 排版与去 AI 味规范（可选 LaTeX CUMCM/MCM 模板编译） |
+| [`math-reviewer`](skills/math-reviewer/SKILL.md) | **评审官（第 4 角色）**：红队对抗质检——① 开赛前逐句审题排雷；② 国赛/美赛评委模拟打分与 P0/P1 分级改稿；③ 确定性脚本 `audit_paper.py` 自动扫雷（匿名性/元数据泄露、内部流程词、AIGC 套话密度、Markdown 残留、图表断号孤儿引用、AI 使用声明、`frozen_numbers.json` 跨文件数值一致性） |
+
+---
+
+## 二、快速安装与使用
+
+### 1. 复制到你的 Agent 全局 Skills 目录
+```bash
+git clone https://github.com/kard-reader/academic-agent-skills.git
+```
+将 `academic-agent-skills/skills/` 下的全部子文件夹（**注意保留两个静默共享库 `viz-shared` 和 `math-shared`**）复制到你所用 Agent 的 skills 目录：
+- **Antigravity / 通用 `.agents` 标准**：`~/.agents/skills/`
+- **Claude Code**：`~/.claude/skills/`（或项目内 `.claude/skills/`）
+- **Codex**：`~/.codex/skills/`
+
+> **关于路径占位符**：部分命令示例中的 `<SKILLS_DIR>` 请替换为你本地的 skills 根目录路径；若使用 Mathematica（`plot-wolfram`）或独立优化求解虚拟环境（`<SOLVER_VENV_PYTHON>`），按各自 `SKILL.md` 说明填入本机路径即可。
+
+### 2. 推荐 Python 依赖（Python 3.11+）
+```bash
+# 基础科研、统计、绘图与 Office 核心依赖
+pip install numpy pandas scipy statsmodels pingouin matplotlib seaborn scikit-learn networkx pillow pymupdf python-docx python-pptx lxml openpyxl xlsxwriter tabulate pyyaml
+
+# 可选：现代凸优化、混合整数规划与符号计算（推荐装于独立 venv）
+pip install cvxpy highspy sympy
+```
+- **HTML/SVG 高清渲染**（`plot-diagram`）：调用本机已安装的 Chrome 或 Microsoft Edge 无头模式，无需额外安装浏览器驱动。
+- **Word / PPT 原生转 PDF 与视觉目检**（`office-word` / `office-ppt-*`）：在 Windows 上通过原生 Microsoft Office COM 驱动（免装 LibreOffice）。
+
+---
+
+## 三、许可与致谢（License & Attribution）
+
+- 本仓库原创整理、整合脚本、视觉引擎与写作/评审工作流采用 **MIT License**（见根目录 [`LICENSE`](LICENSE)）。
+- 部分子 Skill 吸收并重构自优秀开源项目，均完整保留原许可与致谢文件：
+  - `stat-test`（统计分析方法参考自 MIT 协议的 `K-Dense-AI/scientific-agent-skills`）
+  - `office-ppt-tpl`（脚本代码 MIT 协议自 `GordenSun`；其 `templates/` 下 21 套中文 PPT 模板受 [`skills/office-ppt-tpl/NOTICE.md`](skills/office-ppt-tpl/NOTICE.md) 非商用声明约束，仅限个人学习研究，禁止商用）
+  - `office-word` / `math-shared` 内部工具链遵循各自子目录内 `LICENSE.txt` 协议声明

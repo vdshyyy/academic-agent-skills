@@ -1,0 +1,78 @@
+---
+name: stat-test
+description: 科研与统计实证分析全流程技能：研究设计导向的检验选型、前提假设诊断（正态/方差齐性/异方差 BP/自相关 DW/共线 VIF）、参数/非参/Welch/稳健标准误(HC3)推断、必报效应量与 95% 置信区间、先验与敏感性功效分析、以及规范中英文论文统计汇报与三线表输出（基于本机 pingouin 0.7 + scipy + statsmodels，零额外依赖）。Invoke when 用户要做假设检验、两组/多组均值对比（t检验/Welch/Mann-Whitney/ANOVA/Kruskal-Wallis）、卡方检验、相关或回归诊断、计算效应量与统计功效、或需要规范的统计结果汇报。Do NOT use for 脏表体检与数据清洗预处理（先用 `stat-clean`）、科研诊断绘图（画图转用 `plot-sci`）或完整数模竞赛建模流程（用 `math-modeler`）。
+license: MIT (adapted from K-Dense-AI/scientific-agent-skills for local Python 3.11 + Chinese academic workflow)
+---
+
+# stat-test — 规范统计推断、假设诊断与论文级汇报
+
+> **上下游边界**：拿到原始脏表先走 `stat-clean`（体检 + 可控清洗）；**本技能负责中间最核心的统计推断与假设检验**；画顶刊诊断图（残差四联图 / 显著性括号 / 配对估算 / 火山图 / KM 生存）转 `plot-sci`；写进 Word 报告转 `office-word`。重算力全贝叶斯 MCMC（如 `PyMC`）建议导出 `.ipynb` 上 **Google Colab Pro** 跑，本地不装重编译库。
+
+## 一、本机已就绪运行栈（零额外安装）
+
+- **Python 3.11.9** + **`pingouin 0.7.0`** + **`statsmodels 0.15.0`** + **`scipy 1.16.3`** + `pandas` / `numpy`
+- **`pingouin 0.7` 关键避坑**：
+  - 列名为 `p_val`、`cohen_d`、`CI95`、`p_unc`（不要写旧版 `p-val` / `cohen-d`）；
+  - `pg.ttest` 的 `cohen_d` 返回**绝对值**，且 `correction='auto'` 按样本量是否相等而非方差齐性决定是否用 Welch——**双样本均数对比默认显式设 `correction=True`（预指定 Welch t 检验）并手动保留有符号效应量**；
+  - `pg.ttest` 的 `power` 列是事后观测功效（observed power），**严禁用它解释无显著性结果**，应改做敏感性分析（最小可检出效应量 MDE）。
+
+---
+
+## 二、铁律：先定估计量与前提诊断，再报效应量 + 区间
+
+1. **绝不只报一个 `p < 0.05`**：任何检验结果必须同时给出 **检验统计量 + 自由度 + 精确 p 值 + 有符号效应量（如 Cohen's $d$ / Hedges' $g$ / $\eta_p^2$ / $r$ / $R^2$）+ 95% 置信区间 + 样本量 $n$**。
+2. **数值诊断不能代替设计审查**：Shapiro-Wilk / Levene 检验的“未拒绝”只表示未发现强烈违背证据，**绝不是“满足正态/齐性假设”的证明**；大样本（$n > 5000$）下 Shapiro 极易误报显著，应结合 Q-Q 图与偏度/峰度综合判断。
+3. **预设主分析，违背假设有标准兜底**：
+   - 两组独立比较：优先预指定 **Welch t 检验**（不依赖等方差假设）；强偏态/序数数据用 **Mann-Whitney U + Rank-Biserial $r$**；
+   - 多组独立比较：方差不齐直接用 **Welch ANOVA + Games-Howell 事后两两比较**；非参用 **Kruskal-Wallis + Dunn/Conover 校正**；
+   - 多元线性回归：先跑 Koenker 稳健 **Breusch-Pagan** 异方差检验 + **VIF** 共线诊断 +（仅有序数据时）**Durbin-Watson**；存在异方差时报告 **HC3 稳健标准误**，不要机械删掉控制变量。
+4. **多重比较必须校正**：探索性多组两两对比或批量检验须标明校正方式（Tukey HSD / Games-Howell / Holm / Benjamini-Hochberg FDR）。
+
+---
+
+## 三、内置脚本直接开跑
+
+设技能根目录 `$ST = "<SKILLS_DIR>\stat-test"`：
+
+### 1. 一键全流程 CLI：`scripts/stat_suite.py`（自动假设诊断 + 检验 + 效应量 + Markdown 三线表与论文句式）
+```powershell
+# 两组独立比较（自动跑正态/方差诊断 + Welch t + 有符号 Cohen's d + 95% CI + Mann-Whitney 稳健对照 + BF10）
+python "$ST\scripts\stat_suite.py" compare2 data.csv --value 得分 --group 组别
+
+# 多组独立比较（自动跑方差齐性 + Welch ANOVA + Games-Howell 事后检验 + 偏 η² + Kruskal-Wallis 对照）
+python "$ST\scripts\stat_suite.py" anova data.csv --value 得分 --group 方案
+
+# 多元线性回归与完整诊断（OLS + HC3 稳健标准误对照 + Koenker BP 异方差 + VIF 表 + 可选 --ordered 跑 DW）
+python "$ST\scripts\stat_suite.py" regress data.csv --y 综合得分 --x 年龄,月收入,转化率
+
+# 先验样本量与敏感性功效分析（t 检验 / ANOVA）
+python "$ST\scripts\stat_suite.py" power --test ttest --effect 0.5 --power 0.8
+python "$ST\scripts\stat_suite.py" power --test ttest --n 50 --power 0.8   # 已知每组 n=50，反推最小可检出效应量 MDE
+```
+
+### 2. Python 模块化前提诊断：`scripts/assumption_checks.py`
+在自定义分析脚本中可直接导入：
+- `comprehensive_assumption_check(df, value_col, group_col, plot=False)` — 分组离群点 + Shapiro 正态 + Levene 方差齐性；
+- `check_regression_diagnostics(ols_model, plot=False, ordered=False)` — 残差正态 + Koenker BP 异方差 + VIF + DW。
+
+---
+
+## 四、检验选型速查表
+
+| 研究问题 | 满足参数前提 | 方差不齐 / 轻度偏态 | 严重非正态 / 有序量表 | 必报效应量 |
+|---|---|---|---|---|
+| 两组独立均值比较 | 独立 t 检验 | **Welch t（默认推荐）** | Mann-Whitney U | 有符号 Cohen's $d$ / Hedges' $g$ / $r_{rb}$ |
+| 两配对前后测比较 | 配对 t 检验 | 配对差值 Bootstrap | Wilcoxon 符号秩 | $d_z$ + 差值 95% CI |
+| $\ge 3$ 组独立比较 | One-way ANOVA + Tukey | **Welch ANOVA + Games-Howell** | Kruskal-Wallis + Holm | $\eta_p^2$ / $\omega^2$ / $\varepsilon^2$ |
+| 重复测量 / 混合设计 | RM/Mixed ANOVA（GG 校正） | 线性混合效应模型 LMM | Friedman 检验 | $\eta_p^2$ |
+| 两连续变量关联 | Pearson $r$ | 偏相关 `pg.partial_corr` | Spearman $\rho$ / Kendall $\tau$ | $r$ / $\rho$ + 95% CI |
+| 两分类变量关联 | Pearson $\chi^2$ | 期望频数 <5 用 Fisher 精确 | Fisher 精确检验 | Cramér's $V$ / OR + 95% CI |
+| 连续因变量多因素预测 | OLS 回归 | **OLS + HC3 稳健标准误** | 分位数回归 / GLM | 调整 $R^2$、标准化 $\beta$、VIF |
+
+---
+
+## 五、按需参考分卷（遇到细项再读，不要一次全读）
+- 检验选型决策树与特殊设计（重复测量/嵌套/生存） → `references/test_selection_guide.md`
+- 各类前提假设、诊断边界与违背处理细则 → `references/assumptions_and_diagnostics.md`
+- 效应量公式、区间计算与功效/敏感性分析指南 → `references/effect_sizes_and_power.md`
+- 学术论文（APA / 期刊三线表）规范统计汇报模板 → `references/reporting_standards.md`
