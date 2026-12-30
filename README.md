@@ -21,16 +21,91 @@
 | [`plot-diagram`](skills/plot-diagram/SKILL.md) | **5 类统计学学术图引擎**（彻底替代传统“方框+菱形+箭头”流程图）：① 样本清洗队列流失图、② 分层管道架构图、③ 纯理论因果 DAG / PGM 状态空间图、④ 3–5 步极简卡片、⑤ 学术三线伪代码框 |
 | [`plot-wolfram`](skills/plot-wolfram/SKILL.md) | **高难解析数学图兜底**：仅在含奇点/渐近线、隐函数、复杂 3D 曲面、ODE 相图或需符号求导标注时调用本机 Mathematica / WolframScript |
 
-#### `plot-diagram` 5 类学术图实拍效果预览
+#### 视觉效果精选画廊（25 张实拍成图 · 均由离线脚本直出）
 
+<p align="center">
+  <img src="docs/previews/ed_raincloud.png" width="48%" alt="Editorial Raincloud" />
+  <img src="docs/previews/ml_shap_beeswarm.png" width="48%" alt="SHAP Beeswarm & Bar" />
+</p>
+<p align="center">
+  <img src="docs/previews/mv_mantel.png" width="48%" alt="Mantel Network Heatmap" />
+  <img src="docs/previews/nf_sankey.png" width="48%" alt="Multi-level Sankey Flow" />
+</p>
+
+<details open>
+<summary><b>📐 展开查看：<code>plot-diagram</code> 统计学 5 类出版级学术图（5 张）</b></summary>
 <p align="center">
   <img src="skills/plot-diagram/showcase/01_cohort_sankey.png" width="48%" alt="Cohort Attrition Flow" />
   <img src="skills/plot-diagram/showcase/02_layered_pipeline.png" width="48%" alt="Layered Pipeline" />
 </p>
 <p align="center">
-  <img src="skills/plot-diagram/showcase/03_causal_dag.png" width="48%" alt="Causal DAG" />
+  <img src="skills/plot-diagram/showcase/03_causal_dag.png" width="48%" alt="Causal DAG / PGM" />
   <img src="skills/plot-diagram/showcase/05_pseudocode_smc.png" width="48%" alt="Academic Pseudocode Box" />
 </p>
+<p align="center">
+  <img src="skills/plot-diagram/showcase/04_step_timeline.png" width="96%" alt="Step Timeline Cards" />
+</p>
+</details>
+
+<details>
+<summary><b>🎨 展开查看：<code>plot-editorial</code> 现代杂志风常规统计图（精选 4 张 / 共 21 模板）</b></summary>
+<p align="center">
+  <img src="docs/previews/ed_raincloud.png" width="48%" alt="Raincloud Plot" />
+  <img src="docs/previews/ed_fan_ribbon.png" width="48%" alt="Uncertainty Fan Ribbon" />
+</p>
+<p align="center">
+  <img src="docs/previews/ed_dumbbell.png" width="48%" alt="Dumbbell Range Comparison" />
+  <img src="docs/previews/ed_bubble_quadrant.png" width="48%" alt="Annotated Bubble Quadrant" />
+</p>
+</details>
+
+<details>
+<summary><b>🔬 展开查看：<code>plot-sci</code> 顶刊多面板拼版与经典统计诊断（精选 4 张 / 共 8 模板）</b></summary>
+<p align="center">
+  <img src="docs/previews/sci_multipanel.png" width="48%" alt="Asymmetric Multi-panel Figure" />
+  <img src="docs/previews/sci_reg_diag.png" width="48%" alt="4-Panel Regression Diagnostics" />
+</p>
+<p align="center">
+  <img src="docs/previews/sci_km_survival.png" width="48%" alt="Kaplan-Meier Survival + Risk Table" />
+  <img src="docs/previews/sci_volcano.png" width="48%" alt="Volcano Effect-Significance Plot" />
+</p>
+</details>
+
+<details>
+<summary><b>🤖 展开查看：<code>plot-ml</code> 机器学习评估、SHAP 与敏感性龙卷风（精选 4 张 / 共 10 模板）</b></summary>
+<p align="center">
+  <img src="docs/previews/ml_roc_pr.png" width="48%" alt="ROC + PR Combo with 95% CI" />
+  <img src="docs/previews/ml_taylor.png" width="48%" alt="Taylor Diagram" />
+</p>
+<p align="center">
+  <img src="docs/previews/ml_shap_beeswarm.png" width="48%" alt="SHAP Bar + Beeswarm" />
+  <img src="docs/previews/ml_tornado.png" width="48%" alt="Ablation & Tornado Sensitivity" />
+</p>
+</details>
+
+<details>
+<summary><b>🧬 展开查看：<code>plot-multivar</code> 多元降维、Mantel 与实证 SEM（精选 4 张 / 共 9 模板）</b></summary>
+<p align="center">
+  <img src="docs/previews/mv_pca_biplot.png" width="48%" alt="PCA Biplot + 95% Ellipse" />
+  <img src="docs/previews/mv_mantel.png" width="48%" alt="Mantel Network Heatmap" />
+</p>
+<p align="center">
+  <img src="docs/previews/mv_split_corrmat.png" width="48%" alt="Split-Diagonal Correlation Matrix" />
+  <img src="docs/previews/mv_sem_path.png" width="48%" alt="SEM Path & Mediation Decomposition" />
+</p>
+</details>
+
+<details>
+<summary><b>🕸️ 展开查看：<code>plot-network</code> 多级桑基、和弦、UpSet 与社区网络（精选 4 张 / 共 5 模板）</b></summary>
+<p align="center">
+  <img src="docs/previews/nf_sankey.png" width="48%" alt="Multi-level Sankey / Alluvial" />
+  <img src="docs/previews/nf_chord.png" width="48%" alt="Chord Diagram" />
+</p>
+<p align="center">
+  <img src="docs/previews/nf_upset.png" width="48%" alt="UpSet Set Intersections" />
+  <img src="docs/previews/nf_community.png" width="48%" alt="Community Network" />
+</p>
+</details>
 
 ---
 
