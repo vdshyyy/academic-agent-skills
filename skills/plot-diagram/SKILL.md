@@ -31,16 +31,32 @@ description: 统计学与科研论文专用「5 类出版级学术图」生成�
 1. **严禁**用菱形框画 `if/else` 循环与数学迭代——凡含循环、抽样、梯度或权重更新，**强制转 `[5] pseudocode`**。
 2. **严禁**只用纯文字描述数据清洗流失过程——凡涉及样本量过滤与剔除，**强制转 `[1] cohort_sankey`**。
 3. **严禁**使用高饱和彩虹色、立体 3D 渐变块、粗黑大箭头或乱穿交叉连线。
-4. **严禁**跳过视觉目检：每次生成 PNG 后必须用 `read_file` 实际打开查看文字裁切、公式上下标、箭头落点与留白。
+4. **严禁**在卡片里堆长段落话痨导致 Word 印刷字号发糊：遵守下方 **A4 物理可读字号与信息密度硬约束**。
+5. **严禁**跳过视觉目检：每次生成 PNG 后必须用 `read_file` 实际打开查看文字裁切、公式上下标、箭头落点与留白；嵌入 Word 后须目检整页 A4 渲染效果。
 
 ---
 
-## 三、标准执行命令
+## 三、A4 论文物理可读字号、防话痨密度与 Word 插图硬约束
 
-编写 JSON 规格文件 `spec.json`（格式见 `scripts/academic_diagrams.py` 内置 `DEMO_SPECS`），一键输出 `.html` + 300 DPI 裁剪 `.png`：
+默认采用 `--preset paper`（针对 A4 15 cm 版芯 1:1 物理映射，`740–820 px` 逻辑画布），确保放进 Word 后**主正文折合 ≥ 8.0–8.9 pt、辅助标签/注释 ≥ 7.2–8.0 pt**；做 16:9 宽屏 PPT 时才传 `--preset slide`。
+
+1. **论文插图默认去重标题**：插入带下方 Word 图注（如“图 1 ...”）的论文时，Spec 中**推荐设置 `"hide_header": true`**，避免图内大标题与下方图注重复浪费 1 cm 纵向高度。
+2. **防话痨密度红线**（脚本会自动打印 `[DENSITY WARN]` 与 `A4@15cm` 等效印刷字号）：
+   - `layered_pipeline`：总层数 ≤ 5 层，每层 **2–3 张卡**；**单卡 `detail` ≤ 32 字（1–2 行极简短语 + 关键公式/数值）**，`tag` ≤ 18 字符（短词/核心参数，忌塞长公式）。
+   - `step_timeline`：2–5 步，每条 bullet ≤ 16 字。
+   - `pseudocode`：总行数建议 ≤ 16 行，单行代码 + 右侧注释控制在合理长度避免折行挤压。
+3. **下游 `office-word` / `math-writer` 插图尺寸红线**：
+   - 框架图、管道图、伪代码框插入 A4 Word 时，**按满版芯宽度 `width_cm = 14.8–15.2 cm` 插入**；
+   - **严禁设过小的 `max_h_cm`（如 `8.5–9.5 cm`）把纵向大图强行压窄**（否则左右大留白、字号被二次腰斩）；纵向框架图/伪代码框的 `max_h_cm` 应放宽至 **`14.5–17.5 cm`**，通过精简卡片文字和 `hide_header: true` 自然控高。
+
+---
+
+## 四、标准执行命令
+
+编写 JSON 规格文件 `spec.json`（格式见 `scripts/academic_diagrams.py` 内置 `DEMO_SPECS`），一键输出 `.html` + 300 DPI 裁剪 `.png`（自动打印 A4 等效印刷字号与密度体检）：
 
 ```powershell
-python "<SKILLS_DIR>\plot-diagram\scripts\academic_diagrams.py" --spec "<path/to/spec.json>" --out "<output_stem>"
+python "<SKILLS_DIR>\plot-diagram\scripts\academic_diagrams.py" --spec "<path/to/spec.json>" --out "<output_stem>" --preset paper
 ```
 
 一次性查看/复现全部 5 类标准样张：
@@ -53,7 +69,7 @@ python "<SKILLS_DIR>\plot-diagram\scripts\academic_diagrams.py" --demo-all --out
 
 ---
 
-## 四、5 类 JSON 规格要点速查
+## 五、5 类 JSON 规格要点速查
 
 1. **`cohort_sankey`**：必填 `total`、`stages`（每步含 `label`、`n` 及可选 `excluded: {label, n}`），可选末端 `splits`（`[{label, n, color}]`）。
 2. **`layered_pipeline`**：必填 `layers`（每层含 `code`、`title`、可选 `note`/`out_label` 与 `modules: [{name, tag, detail}]`，每层建议 2–4 个模块）。

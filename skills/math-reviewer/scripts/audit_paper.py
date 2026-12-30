@@ -170,12 +170,16 @@ def check_frozen_numbers(text, numbers_path):
     norm_text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
 
     for key, spec in data.items():
+        if isinstance(spec, bool):
+            continue
         if isinstance(spec, (int, float)):
             val, unit, label = spec, "", key
-        else:
+        elif isinstance(spec, dict) and "value" in spec:
             val = spec.get("value")
             unit = (spec.get("unit") or "").strip()
             label = spec.get("label") or key
+        else:
+            continue
         if val is None:
             continue
 

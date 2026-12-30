@@ -3,91 +3,93 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Algorithm 1: Adaptive Resampling Sequential Monte Carlo (Bootstrap Particle Filter)</title>
+<title>Algorithm 1: Adaptive Resampling Sequential Monte Carlo (Bootstrap PF)</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
     background: #FFFFFF;
     color: #1E293B;
     font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Helvetica Neue', Arial, sans-serif;
-    padding: 28px;
+    padding: 20px;
     -webkit-font-smoothing: antialiased;
   }
   .canvas {
-    width: 920px;
+    width: 760px;
     margin: 0 auto;
     background: #FFFFFF;
   }
   .fig-header {
-    margin-bottom: 18px;
-    border-bottom: 1px solid #E2E8F0;
-    padding-bottom: 10px;
+    margin-bottom: 14px;
+    border-bottom: 1.2px solid #E2E8F0;
+    padding-bottom: 8px;
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    gap: 16px;
+    gap: 12px;
   }
   .fig-title {
-    font-size: 18px;
+    font-size: 19px;
     font-weight: 700;
     color: #0F172A;
     letter-spacing: -0.01em;
   }
   .fig-subtitle {
-    font-size: 12.5px;
+    font-size: 13.5px;
     color: #64748B;
     margin-top: 3px;
   }
   .fig-tag {
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 600;
     color: #264653;
     background: #F1F5F7;
     border: 1px solid #CBD5E1;
-    padding: 3px 9px;
+    padding: 2px 9px;
     border-radius: 999px;
     white-space: nowrap;
   }
   
     .alg-box {
-      border-top: 2.4px solid #111827;
-      border-bottom: 2.0px solid #111827;
+      border-top: 2.5px solid #111827;
+      border-bottom: 2.2px solid #111827;
       background: #FFFFFF;
-      font-family: 'Cambria', 'Georgia', 'Times New Roman', 'Songti SC', 'SimSun', serif;
+      font-family: 'Cambria', 'Georgia', 'Times New Roman', 'Microsoft YaHei', 'SimSun', serif;
       color: #111827;
     }
     .alg-head {
-      padding: 10px 6px;
-      font-size: 16px;
-      border-bottom: 1.1px solid #111827;
+      padding: 9px 6px;
+      font-size: 17.5px;
+      line-height: 1.3;
+      border-bottom: 1.2px solid #111827;
     }
     .alg-meta {
-      padding: 9px 6px 9px 10px;
-      font-size: 14px;
-      line-height: 1.55;
-      border-bottom: 0.8px solid #CBD5E1;
+      padding: 8px 6px 8px 8px;
+      font-size: 14.8px;
+      line-height: 1.48;
+      border-bottom: 0.9px solid #CBD5E1;
       background: #FAFBFC;
     }
     .alg-io + .alg-io { margin-top: 3px; }
     .alg-table {
       width: 100%;
       border-collapse: collapse;
-      margin: 8px 0;
+      margin: 6px 0;
     }
     .alg-table td {
-      padding: 4.5px 6px;
+      padding: 4px 5px;
       vertical-align: baseline;
-      font-size: 14.5px;
-      line-height: 1.5;
+      font-size: 15.2px;
+      line-height: 1.44;
     }
     .alg-ln {
-      width: 34px;
+      width: 30px;
       text-align: right;
       color: #64748B;
-      font-size: 12.5px;
+      font-size: 13.5px;
       font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Helvetica Neue', Arial, sans-serif;
-      padding-right: 12px !important;
+      padding-right: 10px !important;
       user-select: none;
+      white-space: nowrap;
     }
     .alg-code {
       color: #0F172A;
@@ -100,9 +102,9 @@
       text-align: right;
       color: #264653;
       font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Helvetica Neue', Arial, sans-serif;
-      font-size: 12.2px;
+      font-size: 13.8px;
       white-space: nowrap;
-      padding-left: 18px !important;
+      padding-left: 14px !important;
     }
     
 </style>
@@ -112,14 +114,14 @@
     
     <div class="alg-box">
       <div class="alg-head">
-        <strong>Algorithm 1</strong>&nbsp;&nbsp;Adaptive Resampling Sequential Monte Carlo (Bootstrap Particle Filter)
+        <strong>Algorithm 1</strong>&nbsp;&nbsp;Adaptive Resampling Sequential Monte Carlo (Bootstrap PF)
       </div>
       <div class="alg-meta">
-        <div class="alg-io"><strong>Input:</strong> Observations y<sub>1:T</sub>, number of particles N, ESS threshold &tau; &isin; (0, 1]</div><div class="alg-io"><strong>Output:</strong> Filtered state estimates x&#770;<sub>1:T</sub> and log-marginal likelihood &#8467;&#770;<sub>T</sub></div>
+        <div class="alg-io"><strong>Input:</strong> Observations y<sub>1:T</sub>, particles N, ESS threshold &tau; &isin; (0, 1]</div><div class="alg-io"><strong>Output:</strong> Filtered estimates x&#770;<sub>1:T</sub> and log-marginal likelihood &#8467;&#770;<sub>T</sub></div>
       </div>
       <table class="alg-table">
         <tbody>
-          <tr>  <td class="alg-ln">1:</td>  <td class="alg-code" style="padding-left:0px;"><strong>Initialize</strong> sample x<sub>0</sub><sup>(i)</sup> &sim; p(x<sub>0</sub>), set weights w<sub>0</sub><sup>(i)</sup> = 1/N for i = 1, ..., N</td>  <td class="alg-comm">&#9657; 先验抽样与均权初始化</td></tr><tr>  <td class="alg-ln">2:</td>  <td class="alg-code" style="padding-left:0px;"><strong>for</strong> t = 1 <strong>to</strong> T <strong>do</strong></td>  <td class="alg-comm">&#9657; 按时间步序贯推进</td></tr><tr>  <td class="alg-ln">3:</td>  <td class="alg-code" style="padding-left:22px;"><strong>for</strong> i = 1 <strong>to</strong> N <strong>do</strong></td>  <td class="alg-comm">&#9657; 并行传播每个粒子</td></tr><tr>  <td class="alg-ln">4:</td>  <td class="alg-code" style="padding-left:44px;">Draw x<sub>t</sub><sup>(i)</sup> &sim; q(x<sub>t</sub> | x<sub>t-1</sub><sup>(i)</sup>, y<sub>t</sub>)</td>  <td class="alg-comm">&#9657; 由提议分布采样新状态</td></tr><tr>  <td class="alg-ln">5:</td>  <td class="alg-code" style="padding-left:44px;">Compute unnormalized weight w&#771;<sub>t</sub><sup>(i)</sup> = w<sub>t-1</sub><sup>(i)</sup> &middot; p(y<sub>t</sub> | x<sub>t</sub><sup>(i)</sup>) p(x<sub>t</sub><sup>(i)</sup> | x<sub>t-1</sub><sup>(i)</sup>) / q(x<sub>t</sub><sup>(i)</sup> | x<sub>t-1</sub><sup>(i)</sup>, y<sub>t</sub>)</td>  <td class="alg-comm">&#9657; 重要性权重增量更新</td></tr><tr>  <td class="alg-ln">6:</td>  <td class="alg-code" style="padding-left:22px;"><strong>end for</strong></td>  <td class="alg-comm"></td></tr><tr>  <td class="alg-ln">7:</td>  <td class="alg-code" style="padding-left:22px;">Normalize W<sub>t</sub><sup>(i)</sup> = w&#771;<sub>t</sub><sup>(i)</sup> / &sum;<sub>j=1</sub><sup>N</sup> w&#771;<sub>t</sub><sup>(j)</sup> and accumulate &#8467;&#770;<sub>t</sub></td>  <td class="alg-comm">&#9657; 权重归一化与似然估计</td></tr><tr>  <td class="alg-ln">8:</td>  <td class="alg-code" style="padding-left:22px;">Estimate x&#770;<sub>t</sub> = &sum;<sub>i=1</sub><sup>N</sup> W<sub>t</sub><sup>(i)</sup> x<sub>t</sub><sup>(i)</sup> and compute ESS<sub>t</sub> = 1 / &sum;<sub>i=1</sub><sup>N</sup> (W<sub>t</sub><sup>(i)</sup>)<sup>2</sup></td>  <td class="alg-comm">&#9657; 计算后验均值与有效样本量</td></tr><tr>  <td class="alg-ln">9:</td>  <td class="alg-code" style="padding-left:22px;"><strong>if</strong> ESS<sub>t</sub> &lt; &tau; N <strong>then</strong></td>  <td class="alg-comm">&#9657; 防止粒子退化</td></tr><tr>  <td class="alg-ln">10:</td>  <td class="alg-code" style="padding-left:44px;">SystematicResample({x<sub>t</sub><sup>(i)</sup>, W<sub>t</sub><sup>(i)</sup>}<sub>i=1</sub><sup>N</sup>) and reset w<sub>t</sub><sup>(i)</sup> = 1/N</td>  <td class="alg-comm">&#9657; 系统重采样并重置等权</td></tr><tr>  <td class="alg-ln">11:</td>  <td class="alg-code" style="padding-left:22px;"><strong>end if</strong></td>  <td class="alg-comm"></td></tr><tr>  <td class="alg-ln">12:</td>  <td class="alg-code" style="padding-left:0px;"><strong>end for</strong></td>  <td class="alg-comm"></td></tr><tr>  <td class="alg-ln">13:</td>  <td class="alg-code" style="padding-left:0px;"><strong>return</strong> {x&#770;<sub>t</sub>}<sub>t=1</sub><sup>T</sup>, &#8467;&#770;<sub>T</sub></td>  <td class="alg-comm">&#9657; 输出滤波轨迹与边际似然</td></tr>
+          <tr>  <td class="alg-ln">1:</td>  <td class="alg-code" style="padding-left:0px;"><strong>Initialize</strong> x<sub>0</sub><sup>(i)</sup> &sim; p(x<sub>0</sub>), w<sub>0</sub><sup>(i)</sup> = 1/N for i = 1..N</td>  <td class="alg-comm">&#9657; 先验抽样与均权初始化</td></tr><tr>  <td class="alg-ln">2:</td>  <td class="alg-code" style="padding-left:0px;"><strong>for</strong> t = 1 <strong>to</strong> T <strong>do</strong></td>  <td class="alg-comm">&#9657; 按时间步序贯推进</td></tr><tr>  <td class="alg-ln">3:</td>  <td class="alg-code" style="padding-left:18px;"><strong>for</strong> i = 1 <strong>to</strong> N <strong>do</strong></td>  <td class="alg-comm">&#9657; 传播每个粒子</td></tr><tr>  <td class="alg-ln">4:</td>  <td class="alg-code" style="padding-left:36px;">Draw x<sub>t</sub><sup>(i)</sup> &sim; q(x<sub>t</sub> | x<sub>t-1</sub><sup>(i)</sup>, y<sub>t</sub>)</td>  <td class="alg-comm">&#9657; 提议分布采样</td></tr><tr>  <td class="alg-ln">5:</td>  <td class="alg-code" style="padding-left:36px;">w&#771;<sub>t</sub><sup>(i)</sup> = w<sub>t-1</sub><sup>(i)</sup> &middot; p(y<sub>t</sub>|x<sub>t</sub><sup>(i)</sup>) p(x<sub>t</sub><sup>(i)</sup>|x<sub>t-1</sub><sup>(i)</sup>) / q(&middot;)</td>  <td class="alg-comm">&#9657; 重要性权重更新</td></tr><tr>  <td class="alg-ln">6:</td>  <td class="alg-code" style="padding-left:18px;"><strong>end for</strong></td>  <td class="alg-comm"></td></tr><tr>  <td class="alg-ln">7:</td>  <td class="alg-code" style="padding-left:18px;">Normalize W<sub>t</sub><sup>(i)</sup> = w&#771;<sub>t</sub><sup>(i)</sup> / &sum;<sub>j</sub> w&#771;<sub>t</sub><sup>(j)</sup>, update &#8467;&#770;<sub>t</sub></td>  <td class="alg-comm">&#9657; 归一化与似然估计</td></tr><tr>  <td class="alg-ln">8:</td>  <td class="alg-code" style="padding-left:18px;">x&#770;<sub>t</sub> = &sum;<sub>i</sub> W<sub>t</sub><sup>(i)</sup> x<sub>t</sub><sup>(i)</sup>, ESS<sub>t</sub> = 1 / &sum;<sub>i</sub> (W<sub>t</sub><sup>(i)</sup>)<sup>2</sup></td>  <td class="alg-comm">&#9657; 后验均值与 ESS</td></tr><tr>  <td class="alg-ln">9:</td>  <td class="alg-code" style="padding-left:18px;"><strong>if</strong> ESS<sub>t</sub> &lt; &tau; N <strong>then</strong></td>  <td class="alg-comm">&#9657; 防止粒子退化</td></tr><tr>  <td class="alg-ln">10:</td>  <td class="alg-code" style="padding-left:36px;">SystematicResample({x<sub>t</sub><sup>(i)</sup>, W<sub>t</sub><sup>(i)</sup>}) &amp; reset w<sub>t</sub><sup>(i)</sup> = 1/N</td>  <td class="alg-comm">&#9657; 系统重采样重置等权</td></tr><tr>  <td class="alg-ln">11:</td>  <td class="alg-code" style="padding-left:18px;"><strong>end if</strong></td>  <td class="alg-comm"></td></tr><tr>  <td class="alg-ln">12:</td>  <td class="alg-code" style="padding-left:0px;"><strong>end for</strong></td>  <td class="alg-comm"></td></tr><tr>  <td class="alg-ln">13:</td>  <td class="alg-code" style="padding-left:0px;"><strong>return</strong> {x&#770;<sub>t</sub>}<sub>t=1</sub><sup>T</sup>, &#8467;&#770;<sub>T</sub></td>  <td class="alg-comm">&#9657; 输出滤波轨迹与似然</td></tr>
         </tbody>
       </table>
     </div>

@@ -10,41 +10,41 @@
     background: #FFFFFF;
     color: #1E293B;
     font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Helvetica Neue', Arial, sans-serif;
-    padding: 28px;
+    padding: 20px;
     -webkit-font-smoothing: antialiased;
   }
   .canvas {
-    width: 1080px;
+    width: 780px;
     margin: 0 auto;
     background: #FFFFFF;
   }
   .fig-header {
-    margin-bottom: 18px;
-    border-bottom: 1px solid #E2E8F0;
-    padding-bottom: 10px;
+    margin-bottom: 14px;
+    border-bottom: 1.2px solid #E2E8F0;
+    padding-bottom: 8px;
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    gap: 16px;
+    gap: 12px;
   }
   .fig-title {
-    font-size: 18px;
+    font-size: 19px;
     font-weight: 700;
     color: #0F172A;
     letter-spacing: -0.01em;
   }
   .fig-subtitle {
-    font-size: 12.5px;
+    font-size: 13.5px;
     color: #64748B;
     margin-top: 3px;
   }
   .fig-tag {
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 600;
     color: #264653;
     background: #F1F5F7;
     border: 1px solid #CBD5E1;
-    padding: 3px 9px;
+    padding: 2px 9px;
     border-radius: 999px;
     white-space: nowrap;
   }
@@ -52,14 +52,14 @@
     .st-row {
       display: flex;
       align-items: stretch;
-      gap: 4px;
+      gap: 3px;
     }
     .st-card {
       flex: 1 1 0;
       background: #FFFFFF;
       border: 1px solid #CBD5E1;
       border-radius: 7px;
-      padding: 14px 14px 16px 14px;
+      padding: 12px 11px 13px 11px;
       display: flex;
       flex-direction: column;
     }
@@ -67,49 +67,52 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 10px;
+      gap: 4px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
     }
     .st-num {
-      font-size: 26px;
+      font-size: 24.5px;
       font-weight: 800;
       line-height: 1;
       letter-spacing: -0.03em;
     }
     .st-phase {
-      font-size: 10px;
+      font-size: 13.0px;
       font-weight: 700;
-      letter-spacing: 0.04em;
-      padding: 2px 7px;
+      letter-spacing: 0.02em;
+      padding: 2px 6px;
       border-radius: 4px;
       white-space: nowrap;
     }
     .st-title {
-      font-size: 14.5px;
+      font-size: 16.2px;
       font-weight: 700;
       color: #0F172A;
-      margin-bottom: 10px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid #F1F5F9;
+      margin-bottom: 8px;
+      padding-bottom: 7px;
+      border-bottom: 1px solid #E2E8F0;
+      line-height: 1.25;
     }
     .st-list {
       list-style: none;
       display: flex;
       flex-direction: column;
-      gap: 7px;
+      gap: 6px;
     }
     .st-list li {
       display: flex;
       align-items: flex-start;
-      gap: 7px;
-      font-size: 12px;
+      gap: 6px;
+      font-size: 15.0px;
       color: #334155;
-      line-height: 1.45;
+      line-height: 1.4;
     }
     .st-dot {
       width: 5px;
       height: 5px;
       border-radius: 50%;
-      margin-top: 6px;
+      margin-top: 7px;
       flex-shrink: 0;
     }
     .st-arrow {
@@ -127,7 +130,7 @@
     <div class="fig-header">
       <div>
         <div class="fig-title">实证研究四阶段推进路线</div>
-        <div class="fig-subtitle">Minimalist Step Timeline Cards — Paper Introduction &amp; Defense Slides</div>
+        <div class="fig-subtitle">Minimalist Step Timeline Cards — A4 Paper &amp; Defense Slides</div>
       </div>
       <span class="fig-tag">TYPE 4 · STEP TIMELINE</span>
     </div>
@@ -135,58 +138,58 @@
         <div class="st-card" style="border-top: 4px solid #264653;">
           <div class="st-top">
             <span class="st-num" style="color:#264653;">01</span>
-            <span class="st-phase" style="color:#264653;background:#F1F5F7;">PHASE 1 · AUDIT</span>
+            <span class="st-phase" style="color:#264653;background:#F1F5F7;">PHASE 1</span>
           </div>
-          <div class="st-title">数据体检与清洗</div>
-          <ul class="st-list"><li><span class="st-dot" style="background:#264653;"></span><span>识别缺失机制与哨兵伪值</span></li><li><span class="st-dot" style="background:#264653;"></span><span>记录逐列清洗留痕日志</span></li><li><span class="st-dot" style="background:#264653;"></span><span>确认样本量与时间边界</span></li></ul>
+          <div class="st-title">数据体检清洗</div>
+          <ul class="st-list"><li><span class="st-dot" style="background:#264653;"></span><span>识别缺失与哨兵伪值</span></li><li><span class="st-dot" style="background:#264653;"></span><span>输出逐列清洗日志</span></li><li><span class="st-dot" style="background:#264653;"></span><span>核定样本与时间边界</span></li></ul>
         </div>
         
             <div class="st-arrow">
-              <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                <line x1="2" y1="10" x2="14" y2="10" stroke="#94A3B8" stroke-width="1.6"/>
-                <polygon points="12,6 19,10 12,14" fill="#94A3B8"/>
+              <svg width="18" height="18" viewBox="0 0 18 18" xmlns="http://www.w3.org/2000/svg">
+                <line x1="1" y1="9" x2="12" y2="9" stroke="#64748B" stroke-width="1.7"/>
+                <polygon points="10,5 17,9 10,13" fill="#64748B"/>
               </svg>
             </div>
             
         <div class="st-card" style="border-top: 4px solid #457B9D;">
           <div class="st-top">
             <span class="st-num" style="color:#457B9D;">02</span>
-            <span class="st-phase" style="color:#457B9D;background:#F1F6FA;">PHASE 2 · SPEC</span>
+            <span class="st-phase" style="color:#457B9D;background:#F1F6FA;">PHASE 2</span>
           </div>
-          <div class="st-title">统计诊断与设模</div>
-          <ul class="st-list"><li><span class="st-dot" style="background:#457B9D;"></span><span>检验正态、方差齐性与 VIF</span></li><li><span class="st-dot" style="background:#457B9D;"></span><span>明确因果/状态空间识别假设</span></li><li><span class="st-dot" style="background:#457B9D;"></span><span>确定基准模型与改进方案</span></li></ul>
+          <div class="st-title">统计诊断设模</div>
+          <ul class="st-list"><li><span class="st-dot" style="background:#457B9D;"></span><span>检验正态齐性与 VIF</span></li><li><span class="st-dot" style="background:#457B9D;"></span><span>明确因果/状态假设</span></li><li><span class="st-dot" style="background:#457B9D;"></span><span>定基准与改进模型</span></li></ul>
         </div>
         
             <div class="st-arrow">
-              <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                <line x1="2" y1="10" x2="14" y2="10" stroke="#94A3B8" stroke-width="1.6"/>
-                <polygon points="12,6 19,10 12,14" fill="#94A3B8"/>
+              <svg width="18" height="18" viewBox="0 0 18 18" xmlns="http://www.w3.org/2000/svg">
+                <line x1="1" y1="9" x2="12" y2="9" stroke="#64748B" stroke-width="1.7"/>
+                <polygon points="10,5 17,9 10,13" fill="#64748B"/>
               </svg>
             </div>
             
         <div class="st-card" style="border-top: 4px solid #2A9D8F;">
           <div class="st-top">
             <span class="st-num" style="color:#2A9D8F;">03</span>
-            <span class="st-phase" style="color:#2A9D8F;background:#EFF8F6;">PHASE 3 · SOLVE</span>
+            <span class="st-phase" style="color:#2A9D8F;background:#EFF8F6;">PHASE 3</span>
           </div>
-          <div class="st-title">求解与仿真实验</div>
-          <ul class="st-list"><li><span class="st-dot" style="background:#2A9D8F;"></span><span>CVXPY/HiGHS 核查最优终止</span></li><li><span class="st-dot" style="background:#2A9D8F;"></span><span>SMC 抽样检验收敛性与 ESS</span></li><li><span class="st-dot" style="background:#2A9D8F;"></span><span>冻结核心数值与 95% CI</span></li></ul>
+          <div class="st-title">求解与仿真</div>
+          <ul class="st-list"><li><span class="st-dot" style="background:#2A9D8F;"></span><span>核查求解最优终止</span></li><li><span class="st-dot" style="background:#2A9D8F;"></span><span>验证 SMC 收敛与 ESS</span></li><li><span class="st-dot" style="background:#2A9D8F;"></span><span>冻结核心数值与 CI</span></li></ul>
         </div>
         
             <div class="st-arrow">
-              <svg width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg">
-                <line x1="2" y1="10" x2="14" y2="10" stroke="#94A3B8" stroke-width="1.6"/>
-                <polygon points="12,6 19,10 12,14" fill="#94A3B8"/>
+              <svg width="18" height="18" viewBox="0 0 18 18" xmlns="http://www.w3.org/2000/svg">
+                <line x1="1" y1="9" x2="12" y2="9" stroke="#64748B" stroke-width="1.7"/>
+                <polygon points="10,5 17,9 10,13" fill="#64748B"/>
               </svg>
             </div>
             
         <div class="st-card" style="border-top: 4px solid #D99B26;">
           <div class="st-top">
             <span class="st-num" style="color:#D99B26;">04</span>
-            <span class="st-phase" style="color:#D99B26;background:#FDF9EE;">PHASE 4 · VERIFY</span>
+            <span class="st-phase" style="color:#D99B26;background:#FDF9EE;">PHASE 4</span>
           </div>
-          <div class="st-title">灵敏度与成稿交付</div>
-          <ul class="st-list"><li><span class="st-dot" style="background:#D99B26;"></span><span>参数 ±10%/±20% 龙卷风扫描</span></li><li><span class="st-dot" style="background:#D99B26;"></span><span>Word 原生 OMML 公式与目检</span></li><li><span class="st-dot" style="background:#D99B26;"></span><span>扫雷脚本确保零数字冲突</span></li></ul>
+          <div class="st-title">验证与交付</div>
+          <ul class="st-list"><li><span class="st-dot" style="background:#D99B26;"></span><span>±10%/±20% 龙卷风图</span></li><li><span class="st-dot" style="background:#D99B26;"></span><span>Word 原生 OMML 目检</span></li><li><span class="st-dot" style="background:#D99B26;"></span><span>扫雷确保零数冲突</span></li></ul>
         </div>
         </div>
   </div>
