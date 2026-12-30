@@ -1,4 +1,4 @@
-# Academic Agent Skills (`vdshyyy`)
+# Academic Agent Skills (`academic-agent-skills`)
 
 一套面向 **统计学、科研实证、学术可视化、中文 Office 排版与数学建模竞赛** 的开源 AI Agent Skills 套件——共 **16 个活跃 Skill + 2 个静默共享库**，遵循开放 [Agent Skills](https://agentskills.io/) 标准（`SKILL.md`），兼容 **Antigravity、Claude Code、Codex、Cursor** 等主流 Agent。
 
@@ -68,9 +68,9 @@
 
 ### 1. 复制到你的 Agent 全局 Skills 目录
 ```bash
-git clone https://github.com/kard-reader/vdshyyy.git
+git clone https://github.com/vdshyyy/academic-agent-skills.git
 ```
-将 `vdshyyy/skills/` 下的全部子文件夹（**注意保留两个静默共享库 `viz-shared` 和 `math-shared`**）复制到你所用 Agent 的 skills 目录：
+将 `academic-agent-skills/skills/` 下的全部子文件夹（**注意保留两个静默共享库 `viz-shared` 和 `math-shared`**）复制到你所用 Agent 的 skills 目录：
 - **Antigravity / 通用 `.agents` 标准**：`~/.agents/skills/`
 - **Claude Code**：`~/.claude/skills/`（或项目内 `.claude/skills/`）
 - **Codex**：`~/.codex/skills/`
