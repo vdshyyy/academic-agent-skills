@@ -1420,8 +1420,10 @@ const CONTENT = INPUT_MARKDOWN
 // ─────────────────────────────────────────────────────────────────────────────
 
 const doc = new Document({
-  styles:    STYLES,
-  numbering: NUMBERING,
+  creator:        'Anonymous',
+  lastModifiedBy: 'Anonymous',
+  styles:         STYLES,
+  numbering:      NUMBERING,
   sections: [{
     properties: {
       page: {

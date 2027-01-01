@@ -1,39 +1,40 @@
 #!/usr/bin/env python3
 """
-10-Second Single-Dataset End-to-End Reproducible Demo for academic-agent-skills.
+Single-Dataset End-to-End Reproducible Demo for academic-agent-skills (up to 6 full stages).
 
-Exercises 4 core skills on ONE shared dataset with structured artifact handoff (default seed=42):
+Exercises 6 core skills on ONE shared dataset with strict structured handoff (default seed=42):
   0. Generate ONE synthetic dirty CSV (`raw_experiment.csv`) with sentinel -999,
      whitespace-split categories, exact duplicates, and load-dependent missingness.
-  1. stat-clean    -> read-only profiling (`make_report.py`) + controllable cleaning
-                      (`clean_data.py --sentinels -999 --add-missing-flag daily_cost_yuan`)
-                      producing `cleaned/raw_experiment_cleaned.csv`.
-  2. stat-test     -> `stat_suite.py compare2 --json-out out/stat_result.json` directly on
-                      `raw_experiment_cleaned.csv` (Welch t, Cohen's d + 95% CI, MWU, consistency).
-  3. plot-editorial -> reads `raw_experiment_cleaned.csv` + `stat_result.json` (zero recalculation!)
-                      to draw a 300 DPI half-raincloud figure, asserting 0 FAIL and 0 WARN in QA.
-  4. math-reviewer -> reads `stat_result.json` directly (zero recalculation, zero hardcoded
-                      statistical conclusions!) to write `frozen_numbers.json` + `mini_paper.md`
-                      and passes `audit_paper.py --contest cumcm` (P0=0).
+  1. stat-clean     -> read-only profiling (`make_report.py`) + controllable cleaning
+                       (`clean_data.py --sentinels -999 --drop-duplicates --add-missing-flag daily_cost_yuan`).
+  2. stat-test      -> `stat_suite.py compare2 --json-out out/stat_result.json` directly on cleaned CSV.
+  3. viz-shared     -> `plot_cli.py raincloud --stats out/stat_result.json --strict-qa` (zero template editing,
+                       asserting QA status == PASS with 0 FAIL and 0 WARN).
+  4. math-reviewer  -> writes `frozen_numbers.json` + `mini_paper.md` (with native LaTeX formula + pipe table +
+                       figure link) strictly from `stat_result.json`, verified via `audit_paper.py`.
+  5. office-word    -> (auto when Node + skills/office-word/node_modules ready, mandatory with --require-office)
+                       builds REAL `demo_paper.docx` via `new_doc.js` (native OMML math, three-line table,
+                       embedded 300 DPI PNG), checks OOXML structure (`validate.py`) AND runs `audit_paper.py`
+                       directly on the real `.docx` (verifying OMML > 0, 0 leaks, 4/4 frozen claims).
+  6. office-ppt-free -> (auto when python-pptx installed, mandatory with --require-office)
+                        builds REAL 3-slide `demo_slides.pptx` via `pptx_build.py` embedding the same chart
+                        and statistics, and verifies slide count, text, and picture integrity.
 
 Usage:
-  python examples/quick_demo/run_demo.py [--seed 42]
+  python examples/quick_demo/run_demo.py [--seed 42] [--require-office]
 """
 from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from scipy import stats
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEMO_DIR = Path(__file__).resolve().parent
@@ -82,12 +83,12 @@ def _build_consistency_clause(stat_json: dict) -> str:
     mwu = stat_json["mwu"]
     p_txt = _format_p_plain(mwu["p_value"])
     rbc = mwu["rbc"]
-    if cons["opposite_direction"]:
+    if cons.get("opposite_direction"):
         return (
             f"但非参数 Mann-Whitney U 检验与 Welch 均值差方向相反"
             f"（U = {mwu['U']:.1f}，{p_txt}，r_rb = {rbc:+.2f}），提示偏态或极端值影响"
         )
-    if cons["significance_consistent"]:
+    if cons.get("significance_consistent"):
         return (
             f"且非参数 Mann-Whitney U 稳健性复核与主分析方向及显著性结论一致"
             f"（U = {mwu['U']:.1f}，{p_txt}，r_rb = {rbc:+.2f}）"
@@ -98,102 +99,10 @@ def _build_consistency_clause(stat_json: dict) -> str:
     )
 
 
-def _plot_cleaned_raincloud(df_clean: pd.DataFrame, out_stem: Path, stat_json: dict, seed: int) -> list[tuple[str, str]]:
-    """Plot half-raincloud + boxplot + jitter directly from Stage-1b CSV and Stage-2 stat_result.json."""
-    sys.path.insert(0, str(SKILLS / "plot-editorial" / "scripts"))
-    import editorial_viz as ev
-
-    ctx = ev.apply_theme("editorial_white", palette="contrast_vivid")
-    pal = ctx["semantic"]
-    tok = ctx["tokens"]
-
-    g_map = {g["name"]: g for g in stat_json["groups"]}
-    ctrl_meta = g_map["Control"]
-    opt_meta = g_map["Optimized"]
-    welch = stat_json["welch"]
-    eff = stat_json["effect_size"]
-
-    ctrl = df_clean.loc[df_clean["group"] == "Control", "daily_cost_yuan"].dropna().to_numpy(dtype=float)
-    opt = df_clean.loc[df_clean["group"] == "Optimized", "daily_cost_yuan"].dropna().to_numpy(dtype=float)
-
-    fig, ax = plt.subplots(figsize=(8.0, 5.2), dpi=150)
-    rng_j = np.random.default_rng(7)
-    groups_data = [
-        ("Control（基准）", ctrl, pal["primary"], 0.0),
-        ("Optimized（优化策略）", opt, pal["accent"], 1.0),
-    ]
-
-    for _, vals, color, x0 in groups_data:
-        kde = stats.gaussian_kde(vals)
-        ys = np.linspace(vals.min() - 12.0, vals.max() + 12.0, 200)
-        dens = kde(ys)
-        dens_scaled = dens / dens.max() * 0.28
-        ax.fill_betweenx(ys, x0 + 0.06, x0 + 0.06 + dens_scaled, color=color, alpha=0.22, zorder=2)
-        ax.plot(x0 + 0.06 + dens_scaled, ys, color=color, lw=1.4, zorder=3)
-
-        ax.boxplot(
-            [vals],
-            positions=[x0],
-            widths=0.085,
-            patch_artist=True,
-            showfliers=False,
-            zorder=4,
-            boxprops=dict(facecolor=color, edgecolor=tok["ink_primary"], lw=0.9, alpha=0.85),
-            medianprops=dict(color="#FFFFFF", lw=1.8),
-            whiskerprops=dict(color=tok["ink_primary"], lw=1.0),
-            capprops=dict(color=tok["ink_primary"], lw=1.0),
-        )
-
-        jitter = rng_j.uniform(-0.22, -0.09, size=len(vals))
-        ax.scatter(x0 + jitter, vals, s=16, color=color, alpha=0.45, edgecolors="none", zorder=3)
-
-    ymax = max(float(ctrl.max()), float(opt.max()))
-    ymin = min(float(ctrl.min()), float(opt.min()))
-    span = ymax - ymin
-    y_brk = ymax + span * 0.12
-    h_brk = span * 0.04
-    ax.plot([0.0, 0.0, 1.0, 1.0], [y_brk, y_brk + h_brk, y_brk + h_brk, y_brk],
-            color=tok["ink_primary"], lw=1.0, zorder=5)
-    d_val = eff["cohen_d"]
-    d_lo, d_hi = eff["cohen_d_ci95"]
-    ax.text(
-        0.5, y_brk + h_brk + span * 0.025,
-        f"Welch t = {welch['t']:.2f}, {_format_p_plain(welch['p_value'])} | "
-        f"Cohen's d = {d_val:+.2f} (95% CI [{d_lo:+.2f}, {d_hi:+.2f}])",
-        ha="center", va="bottom", fontsize=9.0, fontweight="bold", color=tok["ink_primary"],
-    )
-
-    ax.set_xticks([0.0, 1.0])
-    ax.set_xticklabels([
-        f"对照组 Control\n(n={ctrl_meta['n']}, M={ctrl_meta['mean']:.2f} 元)",
-        f"优化策略 Optimized\n(n={opt_meta['n']}, M={opt_meta['mean']:.2f} 元)",
-    ], fontsize=9.5)
-    ax.set_xlim(-0.42, 1.48)
-    ax.set_ylim(ymin - span * 0.10, y_brk + h_brk + span * 0.18)
-    ax.set_ylabel("日均购电成本（元）", fontsize=10.0)
-    ev.style_minimal_axes(ax, theme_ctx=ctx, grid_axis="y", left_spine=True, bottom_spine=True)
-
-    fig.subplots_adjust(left=0.11, right=0.95, top=0.79, bottom=0.18)
-    ev.add_editorial_header(
-        fig,
-        title=_build_chart_title(stat_json),
-        subtitle=f"直读 stat-clean 净表与 stat-test 结构化 JSON（seed={seed}，已清除哨兵 -999、空白分裂与重复行）",
-        theme_ctx=ctx,
-    )
-    ev.add_editorial_footer(
-        fig,
-        source="数据来源：out/cleaned/raw_experiment_cleaned.csv + out/stat_result.json",
-        theme_ctx=ctx,
-    )
-
-    res = ev.save_editorial_fig(fig, out_stem, formats=("png",), dpi=300, theme_ctx=ctx, run_qa=True)
-    plt.close(fig)
-    return res["qa_issues"]
-
-
 def main() -> None:
-    ap = argparse.ArgumentParser(description="10-second single-dataset end-to-end demo.")
+    ap = argparse.ArgumentParser(description="Single-dataset end-to-end demo (4 core + 2 Office stages).")
     ap.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed (default: 42)")
+    ap.add_argument("--require-office", action="store_true", help="Fail if Node/office-word or python-pptx is unavailable")
     args = ap.parse_args()
 
     t0 = time.perf_counter()
@@ -224,7 +133,7 @@ def main() -> None:
     df_dirty.to_csv(dirty_csv, index=False, encoding="utf-8-sig")
 
     # ------------------------------------------------------------------
-    # Stage 1a + 1b: stat-clean profiling + controllable cleaning
+    # Stage 1: stat-clean profiling + controllable cleaning
     # ------------------------------------------------------------------
     prof_dir = OUT_DIR / "clean_profile"
     _run(
@@ -252,7 +161,7 @@ def main() -> None:
     df_clean = pd.read_csv(cleaned_csv)
     assert (df_clean["daily_cost_yuan"] == -999.0).sum() == 0
     assert sorted(df_clean["group"].dropna().unique().tolist()) == ["Control", "Optimized"]
-    print(f"[PASS] Stage 1/4 stat-clean     -> {cleaned_csv.relative_to(REPO_ROOT)} ({len(df_dirty)} -> {len(df_clean)} rows)")
+    print(f"[PASS] Stage 1/6 stat-clean      -> {cleaned_csv.relative_to(REPO_ROOT)} ({len(df_dirty)} -> {len(df_clean)} rows)")
 
     # ------------------------------------------------------------------
     # Stage 2: stat-test compare2 -> Markdown report + structured JSON
@@ -273,26 +182,46 @@ def main() -> None:
         "Stage 2 (stat-test compare2)",
     )
     stat_json = json.loads(stat_json_path.read_text(encoding="utf-8"))
-    print(f"[PASS] Stage 2/4 stat-test      -> {stat_json_path.relative_to(REPO_ROOT)}")
+    print(f"[PASS] Stage 2/6 stat-test       -> {stat_json_path.relative_to(REPO_ROOT)}")
 
     # ------------------------------------------------------------------
-    # Stage 3: plot-editorial consuming Stage-1b CSV + Stage-2 stat_result.json
+    # Stage 3: viz-shared/plot_cli.py directly on cleaned CSV + stat_result.json
     # ------------------------------------------------------------------
     fig_stem = OUT_DIR / "fig_cost_comparison"
-    qa_issues = _plot_cleaned_raincloud(df_clean, fig_stem, stat_json, args.seed)
-    fig_png = OUT_DIR / "fig_cost_comparison.png"
-    assert fig_png.is_file() and len(qa_issues) == 0, f"QA issues: {qa_issues}"
-    print(f"[PASS] Stage 3/4 plot-editorial -> {fig_png.relative_to(REPO_ROOT)} (QA: 0 FAIL, 0 WARN)")
+    chart_title = _build_chart_title(stat_json)
+    res_plot = _run(
+        [
+            sys.executable,
+            str(SKILLS / "viz-shared/plot_cli.py"),
+            "raincloud",
+            "--csv", str(cleaned_csv),
+            "--group", "group",
+            "--value", "daily_cost_yuan",
+            "--stats", str(stat_json_path),
+            "--ylabel", "日均购电成本（元）",
+            "--title", chart_title,
+            "--out", str(fig_stem),
+            "--formats", "png",
+            "--strict-qa",
+        ],
+        "Stage 3 (viz-shared plot_cli.py raincloud)",
+    )
+    plot_rep = json.loads(res_plot.stdout.strip().splitlines()[-1])
+    fig_png = Path(plot_rep["files"]["png"])
+    assert fig_png.is_file() and plot_rep["qa"]["status"] == "PASS", f"Unexpected plot QA: {plot_rep}"
+    print(f"[PASS] Stage 3/6 plot_cli.py     -> {fig_png.relative_to(REPO_ROOT)} (QA: PASS, 0 FAIL, 0 WARN)")
 
     # ------------------------------------------------------------------
-    # Stage 4: math-reviewer consuming Stage-2 stat_result.json (zero recalculation)
+    # Stage 4: math-reviewer frozen_numbers.json + mini_paper.md audit
     # ------------------------------------------------------------------
     g_map = {g["name"]: g for g in stat_json["groups"]}
-    ctrl_mean = round(float(g_map["Control"]["mean"]), 2)
-    opt_mean = round(float(g_map["Optimized"]["mean"]), 2)
+    ctrl_meta, opt_meta = g_map["Control"], g_map["Optimized"]
+    ctrl_mean = round(float(ctrl_meta["mean"]), 2)
+    opt_mean = round(float(opt_meta["mean"]), 2)
     saving_pct = round(float(stat_json["welch"]["pct_reduction_g2_vs_g1"]), 2)
     d_val = round(float(stat_json["effect_size"]["cohen_d"]), 2)
     d_lo, d_hi = [round(float(v), 2) for v in stat_json["effect_size"]["cohen_d_ci95"]]
+    t_val = round(float(stat_json["welch"]["t"]), 2)
     consistency_clause = _build_consistency_clause(stat_json)
 
     frozen_path = OUT_DIR / "frozen_numbers.json"
@@ -329,6 +258,7 @@ def main() -> None:
     }
     frozen_path.write_text(json.dumps(frozen_payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
+    # Plain-text mini_paper.md for Markdown audit
     mini_paper = OUT_DIR / "mini_paper.md"
     mini_paper.write_text(
         f"""微网优化策略实证对比简报
@@ -344,12 +274,11 @@ def main() -> None:
 
 2. 人工智能工具使用说明
 
-本示例简报由仓库确定性复现脚本 `examples/quick_demo/run_demo.py`（seed={args.seed}）直接读取 `out/stat_result.json` 自动生成，并经 `audit_paper.py` 完成数值、符号、单位与子句上下文强一致性审计；仅用于演示自动化链路复现能力。
+本示例简报由仓库确定性复现脚本 examples/quick_demo/run_demo.py（seed={args.seed}）直接读取 out/stat_result.json 自动生成，并经 audit_paper.py 完成数值、符号、单位与跨处一致性审计。
 """,
         encoding="utf-8",
     )
-
-    res_audit = _run(
+    res_audit_md = _run(
         [
             sys.executable,
             str(SKILLS / "math-reviewer/scripts/audit_paper.py"),
@@ -357,13 +286,150 @@ def main() -> None:
             "--contest", "cumcm",
             "--numbers", str(frozen_path),
         ],
-        "Stage 4 (math-reviewer audit_paper)",
+        "Stage 4 (math-reviewer audit_paper on Markdown)",
     )
-    assert "PASS" in res_audit.stdout, f"audit_paper did not PASS:\n{res_audit.stdout}"
-    print(f"[PASS] Stage 4/4 math-reviewer  -> audit_paper.py PASS (4/4 frozen claims + sign/unit/clause verified)")
+    assert "PASS" in res_audit_md.stdout, f"audit_paper(md) did not PASS:\n{res_audit_md.stdout}"
+    print("[PASS] Stage 4/6 math-reviewer   -> audit_paper.py PASS on mini_paper.md (4/4 frozen claims)")
+
+    # ------------------------------------------------------------------
+    # Stage 5: office-word REAL .docx with native OMML math + validate + audit_paper.py
+    # ------------------------------------------------------------------
+    node_bin = shutil.which("node")
+    word_nm = SKILLS / "office-word" / "node_modules"
+    if node_bin and word_nm.is_dir():
+        docx_src_md = OUT_DIR / "demo_paper_src.md"
+        docx_src_md.write_text(
+            f"""# 微网优化策略实证对比论文示例
+
+## 摘要
+
+本文基于固定随机种子 {args.seed} 生成并经清洗的同一实验数据集，直接读取统计引擎结构化输出评估优化策略的日均购电成本改善效果。结果显示，对照组日均成本为 {ctrl_mean:.2f} 元，优化策略日均成本降至 {opt_mean:.2f} 元，成本降幅达到 {saving_pct:.2f}%，效应量 Cohen's d = {d_val:.2f}（95% CI [{d_lo:.2f}, {d_hi:.2f}]），{consistency_clause}。如图 1 所示，两组分布差异清晰；分组汇总指标列于表 1。
+
+关键词：微网调度；Welch 检验；半边云雨图；可复现分析
+
+## 一、统计检验模型
+
+采用预指定的 Welch 独立样本检验统计量评估两组均数差异：
+
+$$t = \\frac{{\\bar{{x}}_1 - \\bar{{x}}_2}}{{\\sqrt{{s_1^2 / n_1 + s_2^2 / n_2}}}} \\tag{{1}}$$
+
+其中对照组样本量 {ctrl_meta['n']}、优化策略样本量 {opt_meta['n']}，实测统计量 t = {t_val:.2f}。
+
+## 二、实验结果与可视化
+
+表 1 清洗后分组日均成本对比汇总
+| 分组 | 样本量 | 均值（元） | 标准差（元） | 相对降幅 |
+|---|---|---|---|---|
+| 对照组 | {ctrl_meta['n']} | {ctrl_mean:.2f} 元 | {ctrl_meta['sd']:.2f} 元 | — |
+| 优化策略 | {opt_meta['n']} | {opt_mean:.2f} 元 | {opt_meta['sd']:.2f} 元 | 降幅 {saving_pct:.2f}% |
+
+![图 1 清洗后对照组与优化策略日均成本分布对比]({fig_png.name})
+图 1 清洗后对照组与优化策略日均成本分布对比（半边云雨图）
+
+## 三、人工智能工具使用说明
+
+本文所涉及的数据清洗、统计检验、绘图与 Word 排版均由仓库确定性脚本（seed={args.seed}）自动串联生成，并经数值冻结审计核验。
+""",
+            encoding="utf-8",
+        )
+        docx_out = OUT_DIR / "demo_paper.docx"
+        _run(
+            [node_bin, str(SKILLS / "office-word/scripts/new_doc.js"), str(docx_src_md), str(docx_out)],
+            "Stage 5a (office-word new_doc.js -> REAL .docx with OMML)",
+        )
+        assert docx_out.is_file() and docx_out.stat().st_size > 20_000, "Generated demo_paper.docx missing or tiny"
+
+        # OOXML XSD schema validation on REAL .docx
+        res_val_docx = _run(
+            [sys.executable, str(SKILLS / "office-word/scripts/office/validate.py"), str(docx_out)],
+            "Stage 5b (office-word validate.py OOXML XSD check)",
+        )
+        assert "PASSED" in res_val_docx.stdout, f"OOXML validation did not PASS:\n{res_val_docx.stdout}"
+
+        # Audit REAL .docx with audit_paper.py (verifies OMML <m:t> zero leaks + frozen numbers inside Word XML!)
+        res_audit_docx = _run(
+            [
+                sys.executable,
+                str(SKILLS / "math-reviewer/scripts/audit_paper.py"),
+                str(docx_out),
+                "--contest", "cumcm",
+                "--numbers", str(frozen_path),
+            ],
+            "Stage 5c (audit_paper.py on REAL demo_paper.docx)",
+        )
+        assert "PASS" in res_audit_docx.stdout, f"audit_paper(docx) did not PASS:\n{res_audit_docx.stdout}"
+        assert "OMML公式 0 个" not in res_audit_docx.stdout, f"Expected native OMML formulas in docx:\n{res_audit_docx.stdout}"
+        print(f"[PASS] Stage 5/6 office-word     -> {docx_out.relative_to(REPO_ROOT)} (native OMML + OOXML XSD + audit_paper PASS)")
+    elif args.require_office:
+        raise SystemExit("[FAIL] Stage 5 requires Node.js and skills/office-word/node_modules (run `cd skills/office-word && npm install`)")
+    else:
+        print("[SKIP] Stage 5/6 office-word     -> run `cd skills/office-word && npm install` to enable real .docx OMML verification")
+
+    # ------------------------------------------------------------------
+    # Stage 6: office-ppt-free REAL 3-slide .pptx + python-pptx verification
+    # ------------------------------------------------------------------
+    try:
+        from pptx import Presentation  # type: ignore
+        has_pptx = True
+    except ImportError:
+        has_pptx = False
+
+    if has_pptx:
+        spec_path = OUT_DIR / "demo_slides.json"
+        pptx_out = OUT_DIR / "demo_slides.pptx"
+        deck_spec = {
+            "theme": {"name": "vivid"},
+            "slides": [
+                {
+                    "kind": "cover",
+                    "kicker": "AUTOMATED REPRODUCIBLE DEMO",
+                    "title": "微网优化策略实证对比汇报",
+                    "subtitle": f"基于同一清洗数据集与结构化统计结果（seed={args.seed}）自动生成",
+                    "meta": "academic-agent-skills · office-ppt-free",
+                },
+                {
+                    "kind": "stats",
+                    "kicker": "核心统计指标",
+                    "title": "两组日均购电成本实测结果",
+                    "stats": [
+                        {"value": f"{ctrl_mean:.2f}", "unit": "元", "label": f"对照组均价 (n={ctrl_meta['n']})"},
+                        {"value": f"{opt_mean:.2f}", "unit": "元", "label": f"优化策略均价 (n={opt_meta['n']})"},
+                        {"value": f"{saving_pct:.2f}%", "unit": "", "label": f"相对降幅 (d={d_val:+.2f})"},
+                    ],
+                    "callout": chart_title,
+                },
+                {
+                    "kind": "canvas",
+                    "kicker": "分布可视化",
+                    "title": "清洗后两组日均成本分布对比",
+                    "items": [
+                        {"type": "image", "path": str(fig_png), "box": [40, 10, 880, 340], "fit": "contain"},
+                    ],
+                    "callout": f"数据来源：stat_result.json（seed={args.seed}）",
+                },
+            ],
+        }
+        spec_path.write_text(json.dumps(deck_spec, ensure_ascii=False, indent=2), encoding="utf-8")
+        _run(
+            [sys.executable, str(SKILLS / "office-ppt-free/scripts/pptx_build.py"), str(spec_path), str(pptx_out)],
+            "Stage 6 (office-ppt-free pptx_build.py -> REAL .pptx)",
+        )
+        prs = Presentation(str(pptx_out))
+        assert len(prs.slides) == 3, f"Expected 3 slides, got {len(prs.slides)}"
+        all_slide_text = "\n".join(
+            sh.text for sl in prs.slides for sh in sl.shapes if getattr(sh, "has_text_frame", False)
+        )
+        assert f"{ctrl_mean:.2f}" in all_slide_text and f"{opt_mean:.2f}" in all_slide_text
+        pic_count = sum(1 for sh in prs.slides[2].shapes if sh.shape_type == 13)  # MSO_SHAPE_TYPE.PICTURE == 13
+        assert pic_count >= 1, "Expected embedded chart image on slide 3"
+        print(f"[PASS] Stage 6/6 office-ppt-free -> {pptx_out.relative_to(REPO_ROOT)} (3 slides + embedded figure verified)")
+    elif args.require_office:
+        raise SystemExit("[FAIL] Stage 6 requires `python-pptx` (`pip install python-pptx`)")
+    else:
+        print("[SKIP] Stage 6/6 office-ppt-free -> install `python-pptx` to enable real .pptx verification")
 
     elapsed = time.perf_counter() - t0
-    print(f"\n=== ALL 4 STAGES PASSED VIA STRUCTURED HANDOFF IN {elapsed:.2f}s (seed={args.seed}) ===")
+    print(f"\n=== ALL ACTIVE STAGES PASSED VIA STRUCTURED HANDOFF IN {elapsed:.2f}s (seed={args.seed}) ===")
 
 
 if __name__ == "__main__":
