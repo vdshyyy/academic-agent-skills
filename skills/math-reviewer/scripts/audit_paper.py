@@ -293,12 +293,26 @@ def check_frozen_numbers(text, numbers_path):
         c_end = pos_e + (right_m.start() if right_m else len(right_seg))
         return norm_text[c_start:c_end]
 
+    _SCALE_PREFIX_CHARS = set("万千亿百十兆毫微纳公kKMGTmμµcd")
+
+    def _unit_present(u_str, segment):
+        if not u_str or not segment:
+            return False
+        for m_u in re.finditer(re.escape(u_str), segment):
+            pos = m_u.start()
+            if pos > 0 and segment[pos - 1] in _SCALE_PREFIX_CHARS:
+                continue
+            return True
+        return False
+
     def _preceding_table_header(pos_s):
         line_start = norm_text.rfind("\n", 0, pos_s)
         if line_start <= 0:
             return ""
         hdr_start = max(0, line_start - 180)
         return norm_text[hdr_start:line_start]
+
+    all_clauses = [cl.strip() for cl in re.split(r"[。！？；，,\n]+", norm_text) if cl.strip()]
 
     for entry in entries:
         key = entry["key"]
@@ -308,9 +322,10 @@ def check_frozen_numbers(text, numbers_path):
         kws = entry.get("context_keywords") or []
         decimals = entry.get("decimals")
 
+        cands = _build_numeric_candidates(val, key_hint=key, decimals=decimals)
         found_str = None
         found_spans = []
-        for cand in _build_numeric_candidates(val, key_hint=key, decimals=decimals):
+        for cand in cands:
             if cand.startswith(("-", "−")):
                 pat = rf"(?<![\d.])[-−]{re.escape(cand[1:])}(?![\d.])"
                 hits = list(re.finditer(pat, norm_text))
@@ -344,15 +359,54 @@ def check_frozen_numbers(text, numbers_path):
                             f"但未出现在预期关键词 {kws} 的同子句上下文内，请核对是否存在相邻指标张冠李戴"
                         ),
                     })
+                # Cross-section conflict check: reject when another clause mentioning the SAME keyword assigns a conflicting value
+                cand_set = set(cands)
+                conflict_samples = []
+                for cl in all_clauses:
+                    if not any(kw in cl for kw in kws):
+                        continue
+                    # Skip clauses that already contain the valid canonical number
+                    if any(
+                        re.search(
+                            (rf"(?<![\d.])[-−]{re.escape(c[1:])}(?![\d.])" if c.startswith(("-", "−")) else rf"(?<![\d.]){re.escape(c)}(?![\d.])"),
+                            cl,
+                        )
+                        for c in cand_set
+                    ):
+                        continue
+                    if unit:
+                        # Look for `<num> <unit>` (with exact unit boundary, rejecting e.g. 万元 when unit=元)
+                        u_esc = re.escape(unit)
+                        for m_num in re.finditer(rf"(?<![\d.])([-−]?\d+(?:\.\d+)?)\s*(?={u_esc})", cl):
+                            u_pos = m_num.end()
+                            if u_pos > 0 and cl[u_pos - 1] in _SCALE_PREFIX_CHARS:
+                                continue
+                            bad_val = m_num.group(1)
+                            if bad_val not in cand_set:
+                                conflict_samples.append(f"`{bad_val}{unit}`（子句：{cl[:40]}）")
+                                break
+                    else:
+                        kw_pat = "|".join(re.escape(k) for k in kws)
+                        m_assign = re.search(rf"(?:{kw_pat})[^。\n]{{0,12}}?(?:为|是|降至|升至|达到|等于|=|：|:)\s*([-−]?\d+(?:\.\d+)?)", cl)
+                        if m_assign and m_assign.group(1) not in cand_set:
+                            conflict_samples.append(f"`{m_assign.group(1)}`（子句：{cl[:40]}）")
+                if conflict_samples:
+                    unit_warnings.append({
+                        "category": "数值冻结-跨处数值冲突",
+                        "detail": (
+                            f"冻结指标 `{label}` ({val}{unit}) 虽在别处匹配到 `{found_str}`，"
+                            f"但在同关键词子句中检出冲突数值：{'；'.join(conflict_samples[:3])}"
+                        ),
+                    })
             if unit:
                 unit_bound = any(
-                    (unit in _clause_window(s, e)) or (unit in _preceding_table_header(s))
+                    _unit_present(unit, _clause_window(s, e)) or _unit_present(unit, _preceding_table_header(s))
                     for s, e in found_spans
                 )
                 if not unit_bound:
                     unit_warnings.append({
                         "category": "数值冻结-单位缺失或错配",
-                        "detail": f"冻结指标 `{label}` ({val}{unit}) 的数值 `{found_str}` 同子句及紧邻表头均未检出单位 `{unit}`，请核对是否漏写或与其他指标单位互换",
+                        "detail": f"冻结指标 `{label}` ({val}{unit}) 的数值 `{found_str}` 同子句及紧邻表头均未检出精确单位 `{unit}`（已防倍乘前缀如 万元/km 误匹配），请核对单位口径",
                     })
         else:
             missing.append({"key": key, "label": label, "value": val, "unit": unit})

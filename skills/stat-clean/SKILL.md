@@ -60,7 +60,7 @@ python "$D\scripts\clean_data.py" 原始表.csv --outdir ./cleaned `
 
 1. **先体检、再对齐、后清洗**：涉及 `[决策]` 类操作（删缺失列、删行、插补、缩尾、删离群值），必须先展示体检报告并与用户对齐后再执行，严禁黑箱擅自删改统计口径。
 2. **机器学习防数据泄漏（Anti-Leakage）**：
-   - **纯卫生清洗**（去 BOM/空格、伪缺失/哨兵转 `NaN`、千分位/货币/日期解析、去完全重复行）**可以全表执行**，不会引入数据泄漏；
+   - **纯卫生清洗**（去 BOM/空格、纯缺失词如 `暂无`/`N/A`/`缺失` 与确认哨兵转 `NaN`、千分位/货币/日期解析）**可以全表执行**，不会引入数据泄漏；**有实质业务语义的词（如问卷中的“无”）绝不自动洗成 `NaN`**，完全重复行默认保留并在日志标警（确认观测单位后再加 `--drop-duplicates`）；
    - **统计插补（`--impute-*`）、分位数缩尾（`--winsorize`）与标准化**：如果下游要做 **训练/测试集切分或交叉验证**，**严禁在全表提前执行**，必须在训练集内 `fit`、测试集上 `transform`！
    - 怀疑缺失本身携带信息（**MNAR**，如高收入人群拒填收入）时，优先用 `--add-missing-flag 列名` 保留 `<列>_was_missing` 二值指示列。
 3. **不静默吞错**：任何数字/日期转换失败的单元格都会显式统计数量和样例写进 `清洗日志.md`；未来日期默认保留并标警，绝不偷偷删行。
@@ -75,7 +75,9 @@ python "$D\scripts\clean_data.py" 原始表.csv --outdir ./cleaned `
 | `--auto-sentinels` / `--sentinels -999,9999` | Layer 1 卫生 | 将数值哨兵伪值转为真 `NaN` |
 | `--percent-mode ratio\|value` | Layer 1 卫生 | 百分号转为小数比例（`0.185`，默认）或原数值（`18.5`） |
 | `--normalize-case` | Layer 1 卫生 | 分类列大小写变体归并至最高频拼法 |
-| `--drop-constant` / `--keep-duplicates` | Layer 1 卫生 | 删除常量列 / 保留重复行（默认去重） |
+| `--drop-constant` | Layer 1 卫生 | 删除零方差常量列 |
+| `--drop-duplicates` | Layer 2 决策 | 删除完全重复行（默认保留，防止误删无 ID 真实重复观测） |
+| `--extra-nulls 无,不适用` | Layer 2 决策 | 仅在用户确认语义后，将特定业务词额外视为缺失 |
 | `--drop-high-missing 0.5` | Layer 2 决策 | 删除缺失率 ≥ 阈值的整列 |
 | `--add-missing-flag 列1,列2` | Layer 2 决策 | 为 MNAR 列新增 `<列>_was_missing` 指示列 |
 | `--impute-numeric median\|mean` | Layer 2 决策 | 数值列简单插补（仅限描述性分析，ML 禁用全表插补） |

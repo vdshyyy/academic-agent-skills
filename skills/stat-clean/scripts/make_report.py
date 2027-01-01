@@ -29,9 +29,10 @@ import numpy as np
 import pandas as pd
 
 # ---------------------------------------------------------------- 常量词表
+# 注意：有意不包含「无」等具有实质业务语义的中文分类值（如吸烟史/违约记录：有/无），避免误洗成缺失扭曲结论
 TEXT_PSEUDO_NULLS = {
     "", "n/a", "na", "null", "none", "nan", "nil", "#n/a", "missing", "unknown",
-    "-", "—", "--", "——", "暂无", "未知", "无", "缺失", "空",
+    "-", "—", "--", "——", "暂无", "未知", "缺失", "空",
 }
 NUMERIC_SENTINELS = (-99999, -9999, -999, -99, 9999, 99999, 999999, 9999999, 99999999)
 
@@ -554,7 +555,10 @@ def build(df: pd.DataFrame, name: str) -> str:
     if ws_headers:
         todo.append(f"- **[卫生]** 列名去首尾空白：{len(ws_headers)} 列含隐形空格 → `clean_data.py` 自动修正")
     if int(df.duplicated().sum()) > 0:
-        todo.append(f"- **[卫生]** 删除完全重复行：{int(df.duplicated().sum())} 行 → `clean_data.py` 默认去重并记日志")
+        todo.append(
+            f"- **[决策]** 检出完全重复行：{int(df.duplicated().sum())} 行"
+            " → 请核实是否为真实重复观测（无唯一 ID 问卷切勿盲删）；确认属采集重复时再加 `clean_data.py --drop-duplicates` 去重"
+        )
     for c in df.columns:
         s = df[c]
         k = classify(s)

@@ -55,11 +55,12 @@ def _parse_csv_list(val: Optional[str]) -> List[str]:
 def clean_dataframe(
     df_raw: pd.DataFrame,
     *,
-    drop_duplicates: bool = True,
+    drop_duplicates: bool = False,
     drop_empty: bool = True,
     drop_constant: bool = False,
     auto_sentinels: bool = False,
     sentinels: Optional[List[float]] = None,
+    extra_nulls: Optional[List[str]] = None,
     percent_mode: str = "ratio",
     normalize_case: bool = False,
     drop_high_missing: Optional[float] = None,
@@ -72,6 +73,7 @@ def clean_dataframe(
     df = df_raw.copy()
     col_logs: List[Dict] = []
     global_ops: List[str] = []
+    null_vocab = set(mr.TEXT_PSEUDO_NULLS) | {x.strip().lower() for x in (extra_nulls or []) if x.strip()}
 
     # 1. Strip column names & deduplicate colliding column names safely
     raw_cols = list(df.columns)
@@ -97,8 +99,8 @@ def clean_dataframe(
             if ws_changed:
                 actions.append(f"去首尾空白 {ws_changed} 格")
 
-            # Pseudo-nulls -> NaN
-            p_mask = s_str.map(lambda v: isinstance(v, str) and v.lower() in mr.TEXT_PSEUDO_NULLS)
+            # Pseudo-nulls -> NaN (excludes business semantics like '无' unless explicitly passed via --extra-nulls)
+            p_mask = s_str.map(lambda v: isinstance(v, str) and v.lower() in null_vocab)
             p_cnt = int(p_mask.sum())
             if p_cnt:
                 s_str = s_str.mask(p_mask, np.nan)
@@ -204,11 +206,15 @@ def clean_dataframe(
         if empty_cols:
             global_ops.append(f"删除全空列：{len(empty_cols)} 列（{', '.join(empty_cols)}）")
 
+    d_cnt = int(df.duplicated().sum())
     if drop_duplicates:
-        d_cnt = int(df.duplicated().sum())
         if d_cnt:
             df = df.drop_duplicates().reset_index(drop=True)
-            global_ops.append(f"删除完全重复行：{d_cnt} 行")
+            global_ops.append(f"[决策] 删除完全重复行：{d_cnt} 行")
+    elif d_cnt:
+        global_ops.append(
+            f"⚠️ 检出 {d_cnt} 行完全重复（默认保留以防误删无 ID 真实重复观测；如确认属采集重复请显式加 `--drop-duplicates`）"
+        )
 
     if drop_constant:
         const_cols = [c for c in df.columns if df[c].nunique(dropna=True) <= 1]
@@ -316,7 +322,9 @@ def main() -> None:
     ap.add_argument("--outdir", default=None, help="清洗输出目录")
     ap.add_argument("--sheet", default=None, help="Excel 工作表名")
     ap.add_argument("--format", choices=("auto", "csv", "xlsx"), default="auto", help="输出表格格式")
-    ap.add_argument("--keep-duplicates", action="store_true", help="保留重复行（默认去重）")
+    ap.add_argument("--drop-duplicates", action="store_true", help="[决策] 删除完全重复行（默认保留，确认观测单位后再开启以防误删）")
+    ap.add_argument("--keep-duplicates", action="store_true", help="向后兼容参数（当前默认即保留重复行）")
+    ap.add_argument("--extra-nulls", default=None, help="[决策] 额外指定视为缺失的文本词（逗号分隔，如 无,不适用）")
     ap.add_argument("--drop-constant", action="store_true", help="删除常量列")
     ap.add_argument("--auto-sentinels", action="store_true", help="自动把检出的数值哨兵值（-999/9999等）转为 NaN")
     ap.add_argument("--sentinels", default=None, help="手动指定哨兵值列表，逗号分隔，如 -999,9999")
@@ -342,11 +350,12 @@ def main() -> None:
 
     df_after, col_logs, global_ops = clean_dataframe(
         df_before,
-        drop_duplicates=not args.keep_duplicates,
+        drop_duplicates=bool(args.drop_duplicates and not args.keep_duplicates),
         drop_empty=True,
         drop_constant=args.drop_constant,
         auto_sentinels=args.auto_sentinels,
         sentinels=sent_list,
+        extra_nulls=_parse_csv_list(args.extra_nulls),
         percent_mode=args.percent_mode,
         normalize_case=args.normalize_case,
         drop_high_missing=args.drop_high_missing,

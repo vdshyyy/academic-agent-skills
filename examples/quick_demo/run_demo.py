@@ -242,6 +242,7 @@ def main() -> None:
             str(SKILLS / "stat-clean/scripts/clean_data.py"),
             str(dirty_csv),
             "--sentinels", "-999",
+            "--drop-duplicates",
             "--add-missing-flag", "daily_cost_yuan",
             "--outdir", str(clean_dir),
         ],

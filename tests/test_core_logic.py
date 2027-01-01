@@ -141,6 +141,42 @@ class TestCoreSkillsLogic(unittest.TestCase):
             rep_ok = audit.audit(str(p_ok), contest="cumcm", numbers_path=str(fn))
             self.assertEqual(rep_ok["status"], "PASS", f"Valid paper failed: {rep_ok['p0_issues']}")
 
+            # Scale-multiplier unit trap ('100 万元' must NOT match '100 元') & cross-section conflict ('900 元' vs '100 元')
+            fn_scale = Path(tmp) / "fn_scale.json"
+            fn_scale.write_text(
+                json.dumps(
+                    {
+                        "paper_claims": {
+                            "ctrl_cost": {
+                                "value": 100,
+                                "unit": "元",
+                                "label": "对照组成本",
+                                "context_keywords": ["对照组成本"],
+                            }
+                        }
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            p_good = Path(tmp) / "scale_ok.md"
+            p_good.write_text("摘要：对照组成本为 100 元。\nAI 使用声明：本地计算。", encoding="utf-8")
+            self.assertEqual(audit.audit(str(p_good), contest="cumcm", numbers_path=str(fn_scale))["status"], "PASS")
+
+            p_wan = Path(tmp) / "scale_wan.md"
+            p_wan.write_text("摘要：对照组成本为 100 万元。\nAI 使用声明：本地计算。", encoding="utf-8")
+            rep_wan = audit.audit(str(p_wan), contest="cumcm", numbers_path=str(fn_scale))
+            self.assertEqual(rep_wan["status"], "FAIL", f"'100 万元' falsely passed as '100 元': {rep_wan}")
+
+            p_conflict = Path(tmp) / "conflict.md"
+            p_conflict.write_text(
+                "摘要中对照组成本为 900 元，正文中对照组成本为 100 元。\nAI 使用声明：本地计算。",
+                encoding="utf-8",
+            )
+            rep_conf = audit.audit(str(p_conflict), contest="cumcm", numbers_path=str(fn_scale))
+            self.assertEqual(rep_conf["status"], "FAIL", f"Cross-section conflict (900 vs 100) was not blocked: {rep_conf}")
+            self.assertTrue(any(x["category"] == "数值冻结-跨处数值冲突" for x in rep_conf["p0_issues"]))
+
     def test_stat_clean_missing_mechanism_rigor_and_downstream_advice(self):
         """Verify missing_mechanism never claims proven MCAR and downstream report triggers updated advice."""
         try:
@@ -175,6 +211,30 @@ class TestCoreSkillsLogic(unittest.TestCase):
         self.assertIsNotNone(msg_dep)
         self.assertIn("拒绝 MCAR", msg_dep)
         self.assertIn("已拒绝 MCAR（提示 MAR 或 MNAR）", mr.build(df_dep, "dep_test"))
+
+    def test_stat_clean_preserves_business_wu_and_duplicates_by_default(self):
+        """Regression test: '无' (valid category e.g. smoking history) must NOT become NaN; duplicates preserved by default."""
+        try:
+            import pandas as pd
+        except ImportError:
+            self.skipTest("pandas not installed")
+
+        sc_scripts = str(REPO_ROOT / "skills/stat-clean/scripts")
+        if sc_scripts not in sys.path:
+            sys.path.insert(0, sc_scripts)
+        cd = _load_module("clean_data", "skills/stat-clean/scripts/clean_data.py")
+
+        df_smoke = pd.DataFrame({"吸烟史": ["无", "有", "无", "有"]})
+        cleaned_default, _, ops_default = cd.clean_dataframe(df_smoke)
+        # 1. '无' stays valid (no NaNs!), positive rate stays 50% (not 100%!)
+        self.assertEqual(int(cleaned_default["吸烟史"].isna().sum()), 0)
+        self.assertAlmostEqual(float((cleaned_default["吸烟史"] == "有").mean()), 0.50, places=6)
+        # 2. Exact duplicate rows in ID-less survey are preserved by default (4 rows kept, warning logged)
+        self.assertEqual(len(cleaned_default), 4)
+        self.assertTrue(any("默认保留" in op for op in ops_default))
+        # 3. Explicit drop_duplicates=True removes duplicates when confirmed
+        cleaned_dedup, _, _ = cd.clean_dataframe(df_smoke, drop_duplicates=True)
+        self.assertEqual(len(cleaned_dedup), 2)
 
     def test_stat_test_constant_group_full_compare2_and_opposite_direction(self):
         """Verify full cmd_compare2 runs cleanly on constant groups (no ValueError crash) AND catches opposite direction."""
@@ -212,6 +272,22 @@ class TestCoreSkillsLogic(unittest.TestCase):
             self.assertIsNone(payload_c["effect_size"]["cohen_d"])
             # Equal constants (0/0) also have undefined Cohen's d (NaN)
             self.assertTrue(math.isnan(ss._signed_cohen_d(np.array([5.0, 5.0, 5.0]), np.array([5.0, 5.0, 5.0]))))
+
+            # 1b. Singleton group (n=1): A=[1,2,3,4] vs B=[10] must refuse Welch inference (no bogus p or inverted CI)
+            n1_csv = Path(tmp) / "n1.csv"
+            n1_json = Path(tmp) / "n1.json"
+            pd.DataFrame({"group": ["A"] * 4 + ["B"], "val": [1.0, 2.0, 3.0, 4.0, 10.0]}).to_csv(n1_csv, index=False)
+            rep_n1 = ss.cmd_compare2(
+                types.SimpleNamespace(input=str(n1_csv), sheet=None, group="group", value="val", json_out=str(n1_json))
+            )
+            self.assertIn("不可用", rep_n1)
+            self.assertNotIn("存在统计学显著差异", rep_n1)
+            p_n1 = json.loads(n1_json.read_text(encoding="utf-8"))
+            self.assertTrue(p_n1["insufficient_sample"])
+            self.assertFalse(p_n1["welch"]["inferable"])
+            self.assertIsNone(p_n1["welch"]["p_value"])
+            self.assertEqual(p_n1["welch"]["diff_ci95"], [None, None])
+            self.assertFalse(p_n1["effect_size"]["defined"])
 
             # 2. Opposite-direction counterexample + JSON consistency flags
             skew_csv = Path(tmp) / "skewed.csv"
@@ -283,8 +359,9 @@ class TestCoreSkillsLogic(unittest.TestCase):
             self.assertAlmostEqual(ja["classic_anova"]["p_value"], float(p_ref), places=6)
             self.assertAlmostEqual(ja["kruskal_wallis"]["H"], float(h_ref), places=5)
             self.assertAlmostEqual(ja["kruskal_wallis"]["p_value"], float(ph_ref), places=6)
+            self.assertTrue(all(len(ph["diff_ci95"]) == 2 and ph["diff_ci95"][0] < ph["diff_ci95"][1] for ph in ja["posthoc"]))
 
-            # Oracle 3: regress vs statsmodels OLS + HC3
+            # Oracle 3: regress vs statsmodels OLS + HC3 (including 95% CIs)
             rng = np.random.default_rng(7)
             x1 = np.linspace(1.0, 10.0, 30)
             x2 = rng.normal(0.0, 1.0, 30)
@@ -296,9 +373,13 @@ class TestCoreSkillsLogic(unittest.TestCase):
             jr = json.loads(rg_json.read_text(encoding="utf-8"))
             ols_ref = sm.OLS(y_reg, sm.add_constant(np.column_stack([x1, x2]))).fit()
             hc3_ref = ols_ref.get_robustcov_results(cov_type="HC3")
+            ols_ci_ref = np.asarray(ols_ref.conf_int(alpha=0.05), dtype=float)
+            hc3_ci_ref = np.asarray(hc3_ref.conf_int(alpha=0.05), dtype=float)
             self.assertAlmostEqual(jr["r_squared"], float(ols_ref.rsquared), places=6)
             self.assertAlmostEqual(jr["coefficients"][1]["B"], float(ols_ref.params[1]), places=6)
             self.assertAlmostEqual(jr["coefficients"][1]["hc3_se"], float(hc3_ref.bse[1]), places=6)
+            self.assertAlmostEqual(jr["coefficients"][1]["ols_ci95"][0], float(ols_ci_ref[1, 0]), places=6)
+            self.assertAlmostEqual(jr["coefficients"][1]["hc3_ci95"][1], float(hc3_ci_ref[1, 1]), places=6)
 
             # Oracle 4: power textbook check (two-sided t-test d=0.5, alpha=0.05, power=0.80 -> n=64 per group)
             pw_json = Path(tmp) / "pw.json"

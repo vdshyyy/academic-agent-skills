@@ -85,6 +85,8 @@ def _json_safe(obj: Any) -> Any:
 
 def _signed_cohen_d(x: np.ndarray, y: np.ndarray) -> float:
     nx, ny = len(x), len(y)
+    if nx < 2 or ny < 2:
+        return float("nan")
     vx, vy = np.var(x, ddof=1), np.var(y, ddof=1)
     sp = math.sqrt(((nx - 1) * vx + (ny - 1) * vy) / max(1, nx + ny - 2))
     diff = float(np.mean(x) - np.mean(y))
@@ -143,15 +145,17 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
     norm_p, const_groups = _safe_normality_map(df, args.value, args.group)
     hom = _safe_levene(df, args.value, args.group)
 
-    vx = float(np.var(x, ddof=1)) if len(x) > 1 else 0.0
-    vy = float(np.var(y, ddof=1)) if len(y) > 1 else 0.0
-    both_constant = (vx == 0.0 and vy == 0.0)
+    vx = float(np.var(x, ddof=1)) if len(x) > 1 else float("nan")
+    vy = float(np.var(y, ddof=1)) if len(y) > 1 else float("nan")
+    insufficient_n = (len(x) < 2 or len(y) < 2)
+    both_constant = (not insufficient_n) and (vx == 0.0 and vy == 0.0)
+    non_inferable = insufficient_n or both_constant
     diff = float(np.mean(x) - np.mean(y))
     d_signed = _signed_cohen_d(x, y)
     d_lo, d_hi = _cohen_d_ci95(d_signed, len(x), len(y))
 
-    # 2. Prespecified Welch t-test (mark inference unavailable when both groups are zero-variance constants)
-    if both_constant:
+    # 2. Prespecified Welch t-test (reject when either group has n < 2 or both groups are zero-variance constants)
+    if non_inferable:
         t_val = float("nan")
         dof = float("nan")
         p_val = float("nan")
@@ -170,15 +174,16 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
     mwu = pg.mwu(x, y).iloc[0]
     u_val, p_mwu, rbc = float(mwu["U_val"]), float(mwu["p_val"]), float(mwu["RBC"])
 
+    unavail_tag = "样本量不足（n < 2）" if insufficient_n else "合并标准差 $s_p = 0$，常量组退化"
     d_cell = (
         f"$d = {d_signed:+.3f}$ (95% CI [{d_lo:+.3f}, {d_hi:+.3f}])"
         if math.isfinite(d_signed)
-        else "未定义（合并标准差 $s_p = 0$，常量组退化）"
+        else f"未定义（{unavail_tag}）"
     )
     d_inline = (
         f"Cohen's $d = {d_signed:+.2f}$（95% CI $[{d_lo:+.2f}, {d_hi:+.2f}]$）"
         if math.isfinite(d_signed)
-        else "Cohen's $d$ 未定义（合并标准差 $s_p = 0$，常量组退化）"
+        else f"Cohen's $d$ 未定义（{unavail_tag}）"
     )
 
     L = [f"# 两组独立比较统计分析报告（`{args.value}` 按 `{args.group}`）\n"]
@@ -190,10 +195,11 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
         iqr = float(np.percentile(arr, 75) - np.percentile(arr, 25))
         sp = float(norm_p.get(name, float("nan")))
         m_v = float(np.mean(arr))
-        sd_v = float(np.std(arr, ddof=1)) if len(arr) > 1 else 0.0
+        sd_v = float(np.std(arr, ddof=1)) if len(arr) > 1 else float("nan")
         med_v = float(np.median(arr))
-        sp_str = "常量组跳过" if str(name) in const_groups else _fmt_p(sp)
-        L.append(f"| {name} | {len(arr)} | {m_v:.3f} | {sd_v:.3f} | {med_v:.3f} | {iqr:.3f} | {sp_str} |")
+        sd_str = _fmt_num(sd_v, ".3f", "—")
+        sp_str = "样本不足跳过" if len(arr) < 3 else ("常量组跳过" if str(name) in const_groups else _fmt_p(sp))
+        L.append(f"| {name} | {len(arr)} | {m_v:.3f} | {sd_str} | {med_v:.3f} | {iqr:.3f} | {sp_str} |")
         group_summaries.append({
             "name": str(name),
             "n": int(len(arr)),
@@ -202,17 +208,19 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
             "median": med_v,
             "iqr": iqr,
             "shapiro_p": sp,
-            "is_constant": str(name) in const_groups,
+            "is_constant": (len(arr) >= 2 and str(name) in const_groups),
         })
 
-    if hom["degenerate"]:
+    if insufficient_n:
+        L.append("\n- **⚠️ 样本量不足提示**：至少存在一个分组有效观测数 $n < 2$，无法估计该组样本方差，常规两独立样本 Welch 检验、自由度、置信区间与 Cohen's $d$ 均不可用。\n")
+    elif hom["degenerate"]:
         L.append("\n- **方差齐性（Levene 检验）**：存在零方差常量组，Levene 检验不适用（已自动跳过并保留主检验退化提示）。\n")
     else:
         L.append(
             f"\n- **方差齐性（Levene 检验）**：$F = {hom['statistic']:.3f}$，$p$ {_fmt_p(hom['p_value'])}"
             "（提示：主分析已预指定 Welch t 检验，不依赖等方差假设）。\n"
         )
-    if const_groups:
+    if const_groups and not insufficient_n:
         L.append(
             f"- **⚠️ 退化边界提示**：组 {', '.join(const_groups)} 组内方差为 0（全部观测值相同），"
             "请核实数据是否发生截断、定值填充或测量仪器饱和。\n"
@@ -221,7 +229,8 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
     L.append("## 二、主分析与稳健性检验结果\n")
     L.append("| 检验方法 | 统计量 | 自由度 | 精确 $p$ 值 | 有符号效应量（含 95% CI） | 均值差 95% CI | 贝叶斯因子 $\\text{BF}_{10}$ |")
     L.append("|---|---|---|---|---|---|---|")
-    t_cell = f"$t = {_fmt_num(t_val, '.3f', '不可用（常量组退化）')}$" if math.isfinite(t_val) else "不可用（常量组退化）"
+    t_unavail = "不可用（样本量 n < 2）" if insufficient_n else "不可用（常量组退化）"
+    t_cell = f"$t = {_fmt_num(t_val, '.3f', t_unavail)}$" if math.isfinite(t_val) else t_unavail
     dof_cell = _fmt_num(dof, ".2f", "—")
     p_cell = _fmt_p(p_val) if math.isfinite(p_val) else "不可用"
     ci_cell = f"[{ci[0]:.3f}, {ci[1]:.3f}]" if (math.isfinite(ci[0]) and math.isfinite(ci[1])) else "不可用"
@@ -231,17 +240,25 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
     )
     L.append(f"| Mann-Whitney U（非参稳健对照） | $U = {u_val:.1f}$ | — | {_fmt_p(p_mwu)} | $r_{{rb}} = {rbc:+.3f}$ | — | — |")
 
-    if both_constant:
+    if non_inferable:
         opposite_dir = None
         same_sig = None
-        mwu_sentence = (
-            "由于两组组内方差均为 0（无抽样变异），常规参数 Welch 检验、自由度、$p$ 值、置信区间与 Cohen's $d$ 均不可用；"
-            "此处仅汇报描述性均值差，切勿据此作常规参数显著性推断（请核实测量精度或数据截断）。"
-        )
+        if insufficient_n:
+            mwu_sentence = (
+                "由于至少一组有效样本量 $n < 2$（无法估计组内方差），常规两独立样本 Welch 检验、自由度、$p$ 值、置信区间与 Cohen's $d$ 均不可用；"
+                "此处仅汇报描述性均值差，切勿据此作常规参数显著性推断（请补充样本后再检验）。"
+            )
+        else:
+            mwu_sentence = (
+                "由于两组组内方差均为 0（无抽样变异），常规参数 Welch 检验、自由度、$p$ 值、置信区间与 Cohen's $d$ 均不可用；"
+                "此处仅汇报描述性均值差，切勿据此作常规参数显著性推断（请核实测量精度或数据截断）。"
+            )
         L.append("\n## 三、论文规范统计汇报句式（可直接参考改写）\n")
+        sd1_txt = _fmt_num(float(np.std(x, ddof=1)) if len(x) > 1 else float("nan"), ".2f", "不可估")
+        sd2_txt = _fmt_num(float(np.std(y, ddof=1)) if len(y) > 1 else float("nan"), ".2f", "不可估")
         L.append(
-            f"> 比较「{g1}」（$n = {len(x)}$，$M = {np.mean(x):.2f}$，$SD = 0.00$）"
-            f"与「{g2}」（$n = {len(y)}$，$M = {np.mean(y):.2f}$，$SD = 0.00$）在「{args.value}」上的观测值，"
+            f"> 比较「{g1}」（$n = {len(x)}$，$M = {np.mean(x):.2f}$，$SD = {sd1_txt}$）"
+            f"与「{g2}」（$n = {len(y)}$，$M = {np.mean(y):.2f}$，$SD = {sd2_txt}$）在「{args.value}」上的观测值，"
             f"描述性均值差为 $\\Delta = {diff:+.2f}$。{mwu_sentence}"
         )
     else:
@@ -283,7 +300,7 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
         "groups": group_summaries,
         "levene": hom,
         "welch": {
-            "inferable": not both_constant,
+            "inferable": not non_inferable,
             "t": t_val,
             "dof": dof,
             "p_value": p_val,
@@ -310,6 +327,7 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
         },
         "constant_groups": const_groups,
         "constant_degenerate": both_constant,
+        "insufficient_sample": insufficient_n,
     })
     return "\n".join(L), payload
 
@@ -377,14 +395,23 @@ def _anova_core(args) -> Tuple[str, Dict[str, Any]]:
     ph_name = "Tukey HSD" if equal_var else "Games-Howell"
     p_col = "p_tukey" if "p_tukey" in ph.columns else ("pval" if "pval" in ph.columns else "p_val")
     L.append(f"\n## 三、事后两两比较（{ph_name}）\n")
-    L.append("| 对比组 A | 对比组 B | 均值差 | 标准误 | 校正后 $p$ 值 | Hedges' $g$ |")
-    L.append("|---|---|---|---|---|---|")
+    L.append("| 对比组 A | 对比组 B | 均值差 | 均值差 95% CI | 标准误 | 校正后 $p$ 值 | Hedges' $g$ |")
+    L.append("|---|---|---|---|---|---|---|")
     posthoc_list = []
     for _, r in ph.iterrows():
-        L.append(f"| {r['A']} | {r['B']} | {float(r['diff']):+.3f} | {float(r['se']):.3f} | {_fmt_p(float(r[p_col]))} | {float(r['hedges']):+.3f} |")
+        diff_ij = float(r["diff"])
+        se_ij = float(r["se"])
+        df_ij = float(r["df"]) if ("df" in ph.columns and pd.notna(r["df"]) and float(r["df"]) > 0) else float(df2_s)
+        t_crit = float(stats.t.ppf(0.975, df=max(df_ij, 1.0))) if math.isfinite(df_ij) else float(stats.norm.ppf(0.975))
+        ci_lo_ij, ci_hi_ij = diff_ij - t_crit * se_ij, diff_ij + t_crit * se_ij
+        L.append(
+            f"| {r['A']} | {r['B']} | {diff_ij:+.3f} | [{ci_lo_ij:+.3f}, {ci_hi_ij:+.3f}] | "
+            f"{se_ij:.3f} | {_fmt_p(float(r[p_col]))} | {float(r['hedges']):+.3f} |"
+        )
         posthoc_list.append({
-            "A": str(r["A"]), "B": str(r["B"]), "diff": float(r["diff"]),
-            "se": float(r["se"]), "p_adj": float(r[p_col]), "hedges_g": float(r["hedges"]),
+            "A": str(r["A"]), "B": str(r["B"]), "diff": diff_ij,
+            "diff_ci95": [ci_lo_ij, ci_hi_ij],
+            "se": se_ij, "p_adj": float(r[p_col]), "hedges_g": float(r["hedges"]),
         })
 
     payload = _json_safe({
@@ -441,24 +468,31 @@ def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
     L.append(f"- **最大方差膨胀因子（VIF）**：`{diag['max_vif']:.2f}`（{'正常 < 5' if diag['max_vif'] < 5 else '⚠️ 存在共线风险，注意估计精度'}）\n")
 
     vif_map = dict(zip(diag["vif"]["Variable"], diag["vif"]["VIF"]))
-    L.append("## 二、回归系数表（经典 OLS vs HC3 稳健标准误）\n")
-    L.append("| 变量 | 非标准化 $B$ | OLS SE | OLS $p$ | **HC3 SE** | **HC3 $p$** | 标准化 $\\beta$ | VIF |")
-    L.append("|---|---|---|---|---|---|---|---|")
+    L.append("## 二、回归系数表（经典 OLS vs HC3 稳健标准误，含 95% CI）\n")
+    L.append("| 变量 | 非标准化 $B$ | OLS SE | OLS 95% CI | OLS $p$ | **HC3 SE** | **HC3 95% CI** | **HC3 $p$** | 标准化 $\\beta$ | VIF |")
+    L.append("|---|---|---|---|---|---|---|---|---|---|")
     hc3_se = dict(zip(ols.params.index, hc3.bse))
     hc3_p = dict(zip(ols.params.index, hc3.pvalues))
+    ols_ci_df = ols.conf_int(alpha=0.05)
+    hc3_ci_arr = np.asarray(hc3.conf_int(alpha=0.05), dtype=float)
     coef_list = []
-    for name in ols.params.index:
+    for idx_c, name in enumerate(ols.params.index):
         b = float(ols.params[name])
         se = float(ols.bse[name])
         pv = float(ols.pvalues[name])
         rse = float(hc3_se[name])
         rpv = float(hc3_p[name])
+        ols_lo, ols_hi = float(ols_ci_df.loc[name, 0]), float(ols_ci_df.loc[name, 1])
+        hc3_lo, hc3_hi = float(hc3_ci_arr[idx_c, 0]), float(hc3_ci_arr[idx_c, 1])
         sb = "—" if name == "const" else f"{float(std_betas[name]):+.3f}"
         vf = "—" if name == "const" else f"{float(vif_map.get(name, np.nan)):.2f}"
-        L.append(f"| `{name}` | {b:+.4f} | {se:.4f} | {_fmt_p(pv)} | {rse:.4f} | {_fmt_p(rpv)} | {sb} | {vf} |")
+        L.append(
+            f"| `{name}` | {b:+.4f} | {se:.4f} | [{ols_lo:+.4f}, {ols_hi:+.4f}] | {_fmt_p(pv)} | "
+            f"{rse:.4f} | [{hc3_lo:+.4f}, {hc3_hi:+.4f}] | {_fmt_p(rpv)} | {sb} | {vf} |"
+        )
         coef_list.append({
-            "name": str(name), "B": b, "ols_se": se, "ols_p": pv,
-            "hc3_se": rse, "hc3_p": rpv,
+            "name": str(name), "B": b, "ols_se": se, "ols_ci95": [ols_lo, ols_hi], "ols_p": pv,
+            "hc3_se": rse, "hc3_ci95": [hc3_lo, hc3_hi], "hc3_p": rpv,
             "std_beta": None if name == "const" else float(std_betas[name]),
             "vif": None if name == "const" else float(vif_map.get(name, np.nan)),
         })
