@@ -15,6 +15,7 @@ stat_suite.py — 端到端统计推断、假设诊断、效应量与论文级�
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import sys
@@ -65,6 +66,25 @@ def _fmt_num(v: float, fmt: str = ".3f", fallback: str = "未定义") -> str:
     if v is None or pd.isna(v) or not math.isfinite(float(v)):
         return fallback
     return format(float(v), fmt)
+
+
+def _compute_group_data_fingerprint(df: pd.DataFrame, group_col: str, value_col: str) -> Dict[str, Any]:
+    """Compute a deterministic content fingerprint over (group, value) pairs for cross-module consistency."""
+    pairs = sorted(
+        (str(g), f"{float(v):.12g}")
+        for g, v in zip(df[group_col].tolist(), df[value_col].tolist())
+    )
+    h = hashlib.sha256()
+    h.update(f"{group_col}\0{value_col}\0{len(pairs)}\n".encode("utf-8"))
+    for g, v in pairs:
+        h.update(f"{g}\t{v}\n".encode("utf-8"))
+    return {
+        "schema": "group_value_sha256_v1",
+        "group_col": str(group_col),
+        "value_col": str(value_col),
+        "n_total": len(pairs),
+        "sha256": h.hexdigest(),
+    }
 
 
 def _json_safe(obj: Any) -> Any:
@@ -297,6 +317,7 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
         "command": "compare2",
         "value_col": args.value,
         "group_col": args.group,
+        "data_signature": _compute_group_data_fingerprint(df, args.group, args.value),
         "groups": group_summaries,
         "levene": hom,
         "welch": {
@@ -394,16 +415,21 @@ def _anova_core(args) -> Tuple[str, Dict[str, Any]]:
     ph = ph_tk if equal_var else ph_gh
     ph_name = "Tukey HSD" if equal_var else "Games-Howell"
     p_col = "p_tukey" if "p_tukey" in ph.columns else ("pval" if "pval" in ph.columns else "p_val")
+    k_groups = len(groups)
     L.append(f"\n## 三、事后两两比较（{ph_name}）\n")
-    L.append("| 对比组 A | 对比组 B | 均值差 | 均值差 95% CI | 标准误 | 校正后 $p$ 值 | Hedges' $g$ |")
+    L.append("| 对比组 A | 对比组 B | 均值差 | 同时 95% CI | 标准误 | 校正后 $p$ 值 | Hedges' $g$ |")
     L.append("|---|---|---|---|---|---|---|")
     posthoc_list = []
     for _, r in ph.iterrows():
         diff_ij = float(r["diff"])
         se_ij = float(r["se"])
         df_ij = float(r["df"]) if ("df" in ph.columns and pd.notna(r["df"]) and float(r["df"]) > 0) else float(df2_s)
-        t_crit = float(stats.t.ppf(0.975, df=max(df_ij, 1.0))) if math.isfinite(df_ij) else float(stats.norm.ppf(0.975))
-        ci_lo_ij, ci_hi_ij = diff_ij - t_crit * se_ij, diff_ij + t_crit * se_ij
+        if math.isfinite(df_ij) and df_ij > 0 and k_groups >= 2:
+            # Exact simultaneous critical value matching Tukey HSD / Games-Howell adjusted p-values
+            crit_ij = float(stats.studentized_range.ppf(0.95, k_groups, max(df_ij, 1.0))) / math.sqrt(2.0)
+        else:
+            crit_ij = float(stats.norm.ppf(0.975))
+        ci_lo_ij, ci_hi_ij = diff_ij - crit_ij * se_ij, diff_ij + crit_ij * se_ij
         L.append(
             f"| {r['A']} | {r['B']} | {diff_ij:+.3f} | [{ci_lo_ij:+.3f}, {ci_hi_ij:+.3f}] | "
             f"{se_ij:.3f} | {_fmt_p(float(r[p_col]))} | {float(r['hedges']):+.3f} |"
@@ -411,6 +437,7 @@ def _anova_core(args) -> Tuple[str, Dict[str, Any]]:
         posthoc_list.append({
             "A": str(r["A"]), "B": str(r["B"]), "diff": diff_ij,
             "diff_ci95": [ci_lo_ij, ci_hi_ij],
+            "ci_type": "simultaneous_studentized_range",
             "se": se_ij, "p_adj": float(r[p_col]), "hedges_g": float(r["hedges"]),
         })
 
@@ -418,6 +445,7 @@ def _anova_core(args) -> Tuple[str, Dict[str, Any]]:
         "command": "anova",
         "value_col": args.value,
         "group_col": args.group,
+        "data_signature": _compute_group_data_fingerprint(df, args.group, args.value),
         "groups": grp_list,
         "levene": hom,
         "welch_anova": {

@@ -566,6 +566,88 @@ class TestCoreSkillsLogic(unittest.TestCase):
                 png = Path(rep["files"]["png"])
                 self.assertTrue(png.is_file() and png.stat().st_size > 10_000, f"Missing/tiny PNG for {j[0]}")
 
+    def test_stat_test_anova_posthoc_simultaneous_ci_consistency(self):
+        """Regression test: Tukey/Games-Howell diff_ci95 must use studentized range so p_adj>0.05 never excludes 0."""
+        try:
+            import types
+            import pandas as pd
+            import pingouin  # noqa: F401
+            from scipy import stats
+        except ImportError:
+            self.skipTest("statistical stack not installed")
+
+        ss = _load_module("stat_suite_simci", "skills/stat-test/scripts/stat_suite.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            p_csv = Path(tmp) / "anova3.csv"
+            # Exact counterexample where unadjusted t-CI excludes 0 while Tukey p_adj = 0.0944 > 0.05
+            pd.DataFrame({
+                "grp": ["A"] * 5 + ["B"] * 5 + ["C"] * 5,
+                "val": [10.0, 11.0, 12.0, 13.0, 14.0, 12.3, 13.3, 14.3, 15.3, 16.3, 11.0, 12.0, 13.0, 14.0, 15.0],
+            }).to_csv(p_csv, index=False)
+            args = types.SimpleNamespace(input=str(p_csv), sheet=None, group="grp", value="val")
+            _, payload = ss._anova_core(args)
+            ab = next(r for r in payload["posthoc"] if {r["A"], r["B"]} == {"A", "B"})
+            self.assertEqual(ab["ci_type"], "simultaneous_studentized_range")
+            self.assertGreater(ab["p_adj"], 0.05)
+            # Simultaneous 95% CI MUST include 0 when p_adj > 0.05, matching [-4.968, +0.368]
+            lo, hi = ab["diff_ci95"]
+            self.assertLess(lo, 0.0)
+            self.assertGreater(hi, 0.0)
+            q_crit = float(stats.studentized_range.ppf(0.95, 3, 12)) / (2.0 ** 0.5)
+            self.assertAlmostEqual(hi - ab["diff"], q_crit * ab["se"], places=6)
+
+    def test_plot_cli_blocks_stale_or_swapped_stats_json(self):
+        """Regression test: plot_cli raincloud --stats MUST hard-fail when CSV data disagrees with stats JSON."""
+        try:
+            import types
+            import matplotlib  # noqa: F401
+            import pandas as pd
+            import pingouin  # noqa: F401
+        except ImportError:
+            self.skipTest("plotting/stat stack not installed")
+
+        ss = _load_module("stat_suite_fp", "skills/stat-test/scripts/stat_suite.py")
+        cli = str(REPO_ROOT / "skills/viz-shared/plot_cli.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            csv_orig = td / "orig.csv"
+            csv_swap = td / "swap.csv"
+            st_json = td / "stat.json"
+
+            pd.DataFrame({"grp": ["A"] * 6 + ["B"] * 6, "val": [1.5, 1.8, 2.0, 2.1, 2.2, 2.4, 11.5, 11.8, 12.0, 12.1, 12.2, 12.4]}).to_csv(csv_orig, index=False)
+            pd.DataFrame({"grp": ["A"] * 6 + ["B"] * 6, "val": [11.5, 11.8, 12.0, 12.1, 12.2, 12.4, 1.5, 1.8, 2.0, 2.1, 2.2, 2.4]}).to_csv(csv_swap, index=False)
+
+            _, payload = ss._compare2_core(types.SimpleNamespace(input=str(csv_orig), sheet=None, group="grp", value="val"))
+            self.assertIn("data_signature", payload)
+            st_json.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+            # Swapped CSV + stale stats JSON MUST be rejected!
+            res_bad = subprocess.run(
+                [sys.executable, cli, "raincloud", "--csv", str(csv_swap), "--group", "grp", "--value", "val", "--stats", str(st_json), "--out", str(td / "bad")],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertNotEqual(res_bad.returncode, 0, "Stale/swapped stats JSON was silently accepted!")
+            self.assertIn("STAT_DATA_MISMATCH", res_bad.stderr + res_bad.stdout)
+
+    def test_stat_clean_deduplicates_colliding_stripped_columns(self):
+        """Regression test: 'score' and 'score ' colliding after strip must not raise AttributeError."""
+        try:
+            import pandas as pd
+        except ImportError:
+            self.skipTest("pandas not installed")
+
+        sc_scripts = str(REPO_ROOT / "skills/stat-clean/scripts")
+        if sc_scripts not in sys.path:
+            sys.path.insert(0, sc_scripts)
+        cd = _load_module("clean_data_col", "skills/stat-clean/scripts/clean_data.py")
+
+        df_raw = pd.DataFrame([[10, 20], [30, 40]], columns=["score", "score "])
+        cleaned, _, ops = cd.clean_dataframe(df_raw)
+        self.assertEqual(list(cleaned.columns), ["score", "score_2"])
+        self.assertEqual(cleaned["score"].tolist(), [10, 30])
+        self.assertEqual(cleaned["score_2"].tolist(), [20, 40])
+        self.assertTrue(any("同名列冲突" in op for op in ops))
+
     def test_doctor_json_output(self):
         """doctor.py --json must always emit valid structured JSON without crashing."""
         res = subprocess.run(

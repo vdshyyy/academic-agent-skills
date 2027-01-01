@@ -77,11 +77,30 @@ def clean_dataframe(
 
     # 1. Strip column names & deduplicate colliding column names safely
     raw_cols = list(df.columns)
-    clean_cols = [str(c).replace("\ufeff", "").replace("\r", "").replace("\n", " ").strip() for c in raw_cols]
+    stripped_cols = [str(c).replace("\ufeff", "").replace("\r", "").replace("\n", " ").strip() for c in raw_cols]
+    seen_cols: Dict[str, int] = {}
+    clean_cols: List[str] = []
+    collisions: List[str] = []
+    for orig, base in zip(raw_cols, stripped_cols):
+        name = base if base else "unnamed_col"
+        if name not in seen_cols:
+            seen_cols[name] = 1
+            clean_cols.append(name)
+        else:
+            seen_cols[name] += 1
+            cand = f"{name}_{seen_cols[name]}"
+            while cand in seen_cols:
+                seen_cols[name] += 1
+                cand = f"{name}_{seen_cols[name]}"
+            seen_cols[cand] = 1
+            clean_cols.append(cand)
+            collisions.append(f"`{orig}` → `{cand}`")
     renamed = sum(1 for a, b in zip(raw_cols, clean_cols) if str(a) != b)
     if renamed:
         df.columns = clean_cols
         global_ops.append(f"清理列名首尾空白/BOM：{renamed} 列")
+    if collisions:
+        global_ops.append(f"⚠️ 安全消解去空白后的同名列冲突（{len(collisions)} 列）：" + "、".join(collisions))
 
     # 2. Strip string whitespace + convert text pseudo-nulls -> NaN
     for col in list(df.columns):

@@ -2,7 +2,7 @@
 name: plot-inspector
 description: >-
   独立轻量通用视觉审美检察员（不绑定数模）：专职对统计科研图 PNG、Word 渲染整页 PNG、PPT 页面 PNG 执行多模态读图终检。
-  对照 visual_taste.md 与 6 条视觉铁律，严格区分「视觉 P0（必须返工）」与「视觉 P1/P2（可选抛光，绝不阻断）」；
+  对照 visual_taste.md 与 9 条视觉 P0 红线，严格区分「视觉 P0（必须返工）」与「视觉 P1/P2（可选抛光，绝不阻断）」；
   在 /swarm 中采用按需快闪模式（仅 P2 审图 / W2 审关键渲染页短时介入，最多打回 1 轮，消除 P0 即放行退场）。
   Invoke when 用户要「审图」「检查图表审美/排版」「看这几张图有没有画丑/遮挡/字太小」「做视觉终检」「视觉检察员」。
   Do NOT use for 编写绘图脚本（用 `plot-*`）、直接编辑 Word/PPT 源文件（用 `office-word`/`office-ppt-*`）或数模全篇内容/匿名性评审（用 `math-reviewer`）。

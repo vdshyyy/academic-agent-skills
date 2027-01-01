@@ -20,6 +20,7 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import sys
@@ -70,6 +71,66 @@ def _fmt_p_short(p: Optional[float]) -> str:
     return "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
 
 
+def _compute_group_value_sha256(df: pd.DataFrame, group_col: str, value_col: str) -> str:
+    """Must match stat_suite._compute_group_data_fingerprint exactly."""
+    pairs = sorted(
+        (str(g), f"{float(v):.12g}")
+        for g, v in zip(df[group_col].tolist(), df[value_col].tolist())
+    )
+    h = hashlib.sha256()
+    h.update(f"{group_col}\0{value_col}\0{len(pairs)}\n".encode("utf-8"))
+    for g, v in pairs:
+        h.update(f"{g}\t{v}\n".encode("utf-8"))
+    return h.hexdigest()
+
+
+def _verify_stats_matches_csv(stat_json: Dict, df: pd.DataFrame, group_col: str, value_col: str) -> None:
+    """Fail loudly if --stats JSON does not match the CSV data being plotted (prevents stale/swapped annotations)."""
+    errors: List[str] = []
+    if stat_json.get("group_col") and str(stat_json["group_col"]) != str(group_col):
+        errors.append(f"分组列不一致: stats={stat_json['group_col']!r} vs csv={group_col!r}")
+    if stat_json.get("value_col") and str(stat_json["value_col"]) != str(value_col):
+        errors.append(f"数值列不一致: stats={stat_json['value_col']!r} vs csv={value_col!r}")
+
+    df_str_g = df[group_col].astype(str)
+    csv_groups = set(df_str_g.unique().tolist())
+    json_groups_list = stat_json.get("groups", [])
+    json_groups = {str(g["name"]) for g in json_groups_list}
+    if json_groups and json_groups != csv_groups:
+        errors.append(f"分组集合不一致: stats={sorted(json_groups)} vs csv={sorted(csv_groups)}")
+
+    for gm in json_groups_list:
+        gname = str(gm["name"])
+        if gname not in csv_groups:
+            continue
+        arr = df.loc[df_str_g == gname, value_col].to_numpy(dtype=float)
+        if int(len(arr)) != int(gm["n"]):
+            errors.append(f"分组 {gname!r} 样本量不一致: stats n={gm['n']} vs csv n={len(arr)}")
+            continue
+        csv_mean = float(np.mean(arr))
+        j_mean = float(gm["mean"])
+        if abs(csv_mean - j_mean) > max(1e-4, 1e-4 * abs(j_mean)):
+            errors.append(f"分组 {gname!r} 均值不一致: stats M={j_mean:.4f} vs csv M={csv_mean:.4f}")
+        if len(arr) >= 2 and gm.get("sd") is not None:
+            csv_sd = float(np.std(arr, ddof=1))
+            j_sd = float(gm["sd"])
+            if math.isfinite(j_sd) and abs(csv_sd - j_sd) > max(1e-3, 1e-3 * abs(j_sd)):
+                errors.append(f"分组 {gname!r} 标准差不一致: stats SD={j_sd:.4f} vs csv SD={csv_sd:.4f}")
+
+    sig = stat_json.get("data_signature")
+    if isinstance(sig, dict) and sig.get("schema") == "group_value_sha256_v1" and sig.get("sha256"):
+        csv_sha = _compute_group_value_sha256(df, group_col, value_col)
+        if csv_sha != sig["sha256"]:
+            errors.append(f"数据内容指纹 SHA-256 不一致: stats={sig['sha256'][:12]} vs csv={csv_sha[:12]}")
+
+    if errors:
+        raise SystemExit(
+            "[STAT_DATA_MISMATCH] --stats 统计 JSON 与当前 CSV 数据不一致，拒绝静默出图（防止张冠李戴或复用过期统计结果）：\n  - "
+            + "\n  - ".join(errors)
+            + "\n请先基于当前数据重新运行 stat_suite.py --json-out 后再调用 plot_cli.py。"
+        )
+
+
 # ---------------------------------------------------------------------------
 # 1. raincloud
 # ---------------------------------------------------------------------------
@@ -82,6 +143,7 @@ def cmd_raincloud(args) -> Dict:
     stat_json = None
     if args.stats:
         stat_json = json.loads(Path(args.stats).read_text(encoding="utf-8"))
+        _verify_stats_matches_csv(stat_json, df, args.group, args.value)
         groups = [g["name"] for g in stat_json.get("groups", []) if g["name"] in set(df[args.group].astype(str))]
     else:
         groups = list(dict.fromkeys(df[args.group].astype(str).tolist()))
