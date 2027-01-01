@@ -110,13 +110,32 @@ def cmd_compare2(args) -> str:
 
     diff = float(np.mean(x) - np.mean(y))
     sig_txt = "存在统计学显著差异" if p_val < 0.05 else "未观察到统计学显著差异"
+    opposite_dir = (diff * rbc < 0) and (abs(diff) > 1e-12) and (abs(rbc) > 1e-12)
+    same_sig = (p_val < 0.05) == (p_mwu < 0.05)
+    if opposite_dir:
+        mwu_sentence = (
+            f"【注意：方向相反】非参数 Mann-Whitney $U$ 与 Welch 均值差方向相反"
+            f"（$U = {u_val:.1f}$，$p$ {_fmt_p(p_mwu)}，$r_{{rb}} = {rbc:+.2f}$），"
+            f"提示分布存在严重偏态或极端离群值主导均值，切勿仅凭均值差下结论，请结合中位数/IQR 与分布图复核。"
+        )
+    elif same_sig:
+        mwu_sentence = (
+            f"非参数 Mann-Whitney $U$ 稳健性复核与主分析方向及显著性结论一致"
+            f"（$U = {u_val:.1f}$，$p$ {_fmt_p(p_mwu)}，$r_{{rb}} = {rbc:+.2f}$）。"
+        )
+    else:
+        mwu_sentence = (
+            f"非参数 Mann-Whitney $U$ 稳健性复核与主分析方向一致，但显著性结论存在分歧"
+            f"（$U = {u_val:.1f}$，$p$ {_fmt_p(p_mwu)}，$r_{{rb}} = {rbc:+.2f}$），提示偏态或极端值影响，请谨慎解读。"
+        )
+
     L.append("\n## 三、论文规范统计汇报句式（可直接参考改写）\n")
     L.append(
         f"> 采用预指定的 Welch 独立样本 $t$ 检验比较「{g1}」（$n = {len(x)}$，$M = {np.mean(x):.2f}$，$SD = {np.std(x, ddof=1):.2f}$）"
         f"与「{g2}」（$n = {len(y)}$，$M = {np.mean(y):.2f}$，$SD = {np.std(y, ddof=1):.2f}$）在「{args.value}」上的差异。"
         f"结果显示，两组{sig_txt}（均值差 $\\Delta = {diff:+.2f}$，95% CI $[{ci[0]:.2f}, {ci[1]:.2f}]$，"
         f"$t({dof:.2f}) = {t_val:.2f}$，$p$ {_fmt_p(p_val)}，Cohen's $d = {d_signed:+.2f}$，$\\text{{BF}}_{{10}} = {bf10}$）。"
-        f"非参数 Mann-Whitney $U$ 稳健性复核方向一致（$U = {u_val:.1f}$，$p$ {_fmt_p(p_mwu)}，$r_{{rb}} = {rbc:+.2f}$）。"
+        f"{mwu_sentence}"
     )
     return "\n".join(L)
 

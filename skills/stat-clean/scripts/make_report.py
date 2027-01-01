@@ -282,41 +282,49 @@ def classify(s: pd.Series) -> str:
     return "高基数"
 
 
-# ---------------------------------------------------------------- 缺失机制
+# ---------------------------------------------------------------- 缺失机制筛查（仅做 MCAR 拒绝检验，绝不断言证明 MCAR 或排除 MNAR）
 def missing_mechanism(df: pd.DataFrame, col: str) -> Optional[str]:
-    """比较缺失组与完整组在其他变量上的差异，判断 MCAR / MAR"""
+    """检验缺失指示变量与其他已观测数值变量的关联，仅作 MCAR 拒绝筛查。"""
     miss = df[col].isna()
     if miss.sum() == 0:
         return None
     n_miss, n_obs = int(miss.sum()), int((~miss).sum())
     if n_miss < 20 or n_obs < 20:
-        return f"样本不足，无法判断机制（缺失 {n_miss} / 完整 {n_obs}，按 MCAR 保守处理）"
+        return f"样本不足，无法从数据内部检验缺失机制（缺失 {n_miss} / 完整 {n_obs}，请结合采集背景判断，勿盲目按 MCAR 处理）"
     others = [c for c in df.columns
               if c != col and pd.api.types.is_numeric_dtype(df[c]) and df[c].notna().sum() > 20]
-    if not others:
-        return "MCAR（没有可比较的其他数值变量，按随机缺失处理）"
+    eligible = []
+    for c in others:
+        a = df.loc[miss, c].dropna()
+        b = df.loc[~miss, c].dropna()
+        if len(a) >= 20 and len(b) >= 20:
+            eligible.append((c, a, b))
+    if not eligible:
+        return "无可用数值对照变量，无法从数据内部检验缺失机制（请结合采集背景判断 MCAR/MAR/MNAR）"
     try:
         from scipy import stats
     except ImportError:
-        return "未安装 scipy，跳过机制判断"
+        return "未安装 scipy，跳过缺失机制筛查"
     sig = []
-    k = min(len(others), 6)
-    thresh = 0.05 / k
-    for c in others[:k]:
-        a = df.loc[miss, c].dropna()
-        b = df.loc[~miss, c].dropna()
-        if len(a) < 20 or len(b) < 20:
-            continue
+    thresh = 0.05 / len(eligible)
+    for c, a, b in eligible:
         try:
-            p = stats.mannwhitneyu(a, b, alternative="two-sided").pvalue
+            p = float(stats.mannwhitneyu(a, b, alternative="two-sided").pvalue)
             if p < thresh:
                 sig.append((c, p))
         except Exception:
             continue
+    sig.sort(key=lambda item: item[1])
     if not sig:
-        return "MCAR（缺失与已观测变量无显著关联，可直接删除缺失行或简单插补）"
-    names = "、".join(str(c)[:14] for c, _ in sig[:2])
-    return f"MAR（缺失与「{names}」显著相关，建议按该变量分组插补，别直接删）"
+        return (
+            f"未检出与已观测数值变量的显著关联（Bonferroni 校正，检验 {len(eligible)} 列；"
+            "注意：未拒绝不能证明 MCAR，仍须结合采集机制排除 MNAR）"
+        )
+    names = "、".join(str(c)[:14] for c, _ in sig[:3])
+    return (
+        f"拒绝 MCAR（缺失与「{names}」显著相关，提示 MAR 或 MNAR；"
+        "建议优先多重/分组插补或保留缺失指示列，慎直接删行）"
+    )
 
 
 # ---------------------------------------------------------------- 异常值

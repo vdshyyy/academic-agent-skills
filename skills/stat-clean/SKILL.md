@@ -21,7 +21,7 @@ python "$D\scripts\make_report.py" 数据.csv  --outdir ./描述
 产出 `数据描述报告.md`（纯文字无图，支持 `.xlsx/.xls/.csv/.parquet`，CSV 自动按 `utf-8-sig → utf-8 → gb18030 → gbk` 防 BOM 乱码），一次查清：
 1. **规模与列名卫生**：行列数、重复行、整体缺失率、列名隐形空格/BOM；
 2. **变量说明 & 描述性统计**：数值均值/标准差/中位数/极值/偏度，分类/量表频数；
-3. **缺失机制判断（MCAR vs MAR）**：Bonferroni 校正的 Mann-Whitney U 检验（样本不足 <20 明说不硬猜，MNAR 提示结合业务判断）；
+3. **缺失机制筛查（MCAR 拒绝检验）**：对全部有效数值对照列做 Bonferroni 校正的 Mann-Whitney U 检验（仅作“是否拒绝 MCAR”筛查，明确声明未拒绝≠证明 MCAR、拒绝后仍须结合采集机制区分 MAR 与 MNAR，样本不足 <20 明说无法检验）；
 4. **异常值 + 5 大脏格式专项体检**：
    - **数值异常 & 偏态变换参考**：同时报 `1.5×IQR` 与 `|z| > 3`；对 `|skew| > 1` 的强偏态列自动试算 `log1p` / `sqrt` / `Yeo-Johnson` 偏度改善幅度供建模参考；
    - **训练/测试防泄漏核验**（有切分列时）：运行 `python "$D\scripts\leakage_audit.py" 数据.csv --split-col split --entity-col id --time-col date`，自动查实体 ID 重叠、时间穿越与跨切分缺失漂移；

@@ -239,22 +239,24 @@ def check_frozen_numbers(text, numbers_path):
 
     if isinstance(data, dict):
         claims_obj = data.get("paper_claims") or data.get("frozen_claims")
-        if isinstance(claims_obj, dict):
-            for k, spec in claims_obj.items():
-                if isinstance(spec, bool):
-                    continue
-                if isinstance(spec, (int, float)):
-                    entries.append({"key": k, "value": spec, "unit": "", "label": k})
-                elif isinstance(spec, dict) and "value" in spec and spec["value"] is not None:
-                    entries.append({"key": k, "value": spec["value"], "unit": (spec.get("unit") or "").strip(), "label": spec.get("label") or k})
-        else:
-            for key, spec in data.items():
-                if isinstance(spec, bool):
-                    continue
-                if isinstance(spec, (int, float)):
-                    entries.append({"key": key, "value": spec, "unit": "", "label": key})
-                elif isinstance(spec, dict) and "value" in spec and spec["value"] is not None:
-                    entries.append({"key": key, "value": spec["value"], "unit": (spec.get("unit") or "").strip(), "label": spec.get("label") or key})
+        source_dict = claims_obj if isinstance(claims_obj, dict) else data
+        for key, spec in source_dict.items():
+            if isinstance(spec, bool):
+                continue
+            if isinstance(spec, (int, float)):
+                entries.append({"key": key, "value": spec, "unit": "", "label": key, "context_keywords": []})
+            elif isinstance(spec, dict) and "value" in spec and spec["value"] is not None:
+                raw_kw = spec.get("context_keywords") or spec.get("keywords") or []
+                if isinstance(raw_kw, str):
+                    raw_kw = [raw_kw]
+                kws = [str(k).strip() for k in raw_kw if str(k).strip()]
+                entries.append({
+                    "key": key,
+                    "value": spec["value"],
+                    "unit": (spec.get("unit") or "").strip(),
+                    "label": spec.get("label") or key,
+                    "context_keywords": kws,
+                })
 
         if not entries and len(data) > 0:
             mode = "nested"
@@ -271,16 +273,33 @@ def check_frozen_numbers(text, numbers_path):
         val = entry["value"]
         unit = entry.get("unit", "")
         label = entry.get("label", key)
+        kws = entry.get("context_keywords") or []
 
         found_str = None
+        found_spans = []
         for cand in _build_numeric_candidates(val, key_hint=key):
             pat = rf"(?<![\d.]){re.escape(cand)}(?![\d.])"
-            if re.search(pat, norm_text):
+            hits = list(re.finditer(pat, norm_text))
+            if hits:
                 found_str = cand
+                found_spans = [(m.start(), m.end()) for m in hits]
                 break
 
         if found_str is not None:
             matched.append({"key": key, "label": label, "value": val, "matched_as": found_str})
+            if kws:
+                in_ctx = any(
+                    any(kw in norm_text[max(0, s - 120): min(len(norm_text), e + 120)] for kw in kws)
+                    for s, e in found_spans
+                )
+                if not in_ctx:
+                    unit_warnings.append({
+                        "category": "数值冻结-上下文错位",
+                        "detail": (
+                            f"冻结指标 `{label}` ({val}{unit}) 的数值 `{found_str}` 虽出现在全文中，"
+                            f"但未出现在预期关键词 {kws} 前后 120 字符窗口内，请核对是否存在指标张冠李戴"
+                        ),
+                    })
             if unit and unit not in text:
                 unit_warnings.append({
                     "category": "数值冻结-单位缺失",

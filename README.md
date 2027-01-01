@@ -2,7 +2,7 @@
 
 一套面向 **统计学、科研实证、学术可视化、视觉终检、中文 Office 排版与数学建模竞赛** 的开源 AI Agent Skills 套件——共 **17 个活跃 Skill + 2 个静默共享库**，遵循开放 [Agent Skills](https://agentskills.io/) 标准（`SKILL.md`），兼容 **Antigravity、Claude Code、Codex、Cursor** 等主流 Agent。
 
-所有 Skill 均已通过 **相邻技能双向防撞车锁死**（零误触发、零死链）及 **2026 国赛 B/C 双题零记忆全流程盲测**，强调 **离线纯 Python 可复现、确定性脚本校验、独立视觉审校与无损 Office 渲染**。
+所有 Skill 均明确了 **相邻技能双向路由与防撞车边界**，配有 **GitHub Actions 语法/断链/核心逻辑单元测试** 及 **2026 国赛 B/C 双题零记忆全流程实跑样图**，强调 **离线纯 Python 可复现、确定性脚本辅助校验、独立视觉审校与跨平台 Office 渲染**（正式科研结论仍建议结合领域知识人工复核）。
 
 ---
 
@@ -145,7 +145,7 @@
 
 | Skill | 定位与核心能力 |
 |---|---|
-| [`stat-clean`](skills/stat-clean/SKILL.md) | **两段式脏表体检 + 可控清洗**：只读体检（MCAR/MAR 缺失、IQR+Z-score 异常、`-999/9999` 哨兵值、脏数值文本、非法日期、分类大小写分裂、质量评分）→ 确认口径后生成净表 + 逐列留痕《清洗日志.md》+ 泄漏审计 |
+| [`stat-clean`](skills/stat-clean/SKILL.md) | **两段式脏表体检 + 可控清洗**：只读体检（MCAR 拒绝检验筛查、IQR+Z-score 异常、`-999/9999` 哨兵值、脏数值文本、非法日期、分类大小写分裂、质量评分）→ 确认口径后生成净表 + 逐列留痕《清洗日志.md》+ 泄漏审计 |
 | [`stat-test`](skills/stat-test/SKILL.md) | **科研统计假设检验全流程**：研究设计选型、前提假设诊断（正态/方差齐/BP/DW/VIF）、参数/Welch/非参/HC3 稳健推断、必报效应量与 95% CI、统计功效分析与论文三线表汇报（基于 `pingouin` + `scipy` + `statsmodels`） |
 
 ---
@@ -167,7 +167,7 @@
 | [`math-modeler`](skills/math-modeler/SKILL.md) | **建模手**：审题拆解、12 类数学本质选型矩阵（国赛 CUMCM / 美赛 MCM-ICM 双轨）、衔接 `stat-clean` / `stat-test`、输出《题目分析报告.md》与《术语表格.md》 |
 | [`math-coder`](skills/math-coder/SKILL.md) | **编程手**：Python/MATLAB 求解实现、现代优化求解（CVXPY + HiGHS / SciPy / SymPy）与灵敏度扫描、**画图先定一句论证目的与分合口诀**、直连 8 大视觉/审图引擎、3 次重试熔断与 `frozen_numbers.json`（含 `paper_claims`）权威数值账本 |
 | [`math-writer`](skills/math-writer/SKILL.md) | **论文手**：Claim-Evidence 证据锁死写作、直连 `office-word` 原生 Word 排版与去 AI 味规范（可选 LaTeX CUMCM/MCM 模板编译） |
-| [`math-reviewer`](skills/math-reviewer/SKILL.md) | **评审官（第 4 角色）**：红队对抗质检（最多打回 1 轮防内耗、支持 `/swarm` 免套娃）——① 开赛前逐句审题排雷；② 国赛/美赛评委模拟打分；③ `audit_paper.py` 确定性扫雷（匿名性、内部流程词、AIGC 套话、Markdown 残留、OMML `<m:t>` 原生公式源码泄露扫描、图表断号、AI 声明、`paper_claims` 与 `frozen_numbers.json` 跨文件数值核对） |
+| [`math-reviewer`](skills/math-reviewer/SKILL.md) | **评审官（第 4 角色）**：红队对抗质检（最多打回 1 轮防内耗、支持 `/swarm` 免套娃）——① 开赛前逐句审题排雷；② 国赛/美赛评委模拟打分；③ `audit_paper.py` 确定性初筛（匿名性、内部流程词、AIGC 套话、Markdown 残留、OMML `<m:t>` 原生公式源码泄露扫描、图表断号、AI 声明、`frozen_numbers.json` 数值与可选 `context_keywords` 上下文窗口核对） |
 
 ---
 
