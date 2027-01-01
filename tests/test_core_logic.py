@@ -133,6 +133,27 @@ class TestCoreSkillsLogic(unittest.TestCase):
             self.assertNotIn("方向及显著性结论一致", report)
             self.assertNotIn("稳健性复核方向一致", report)
 
+    def test_editorial_viz_ignores_benign_font_weight_fallback(self):
+        """Linux single-weight CJK fonts (e.g. WenQuanYi Zen Hei weight 500) must not trigger false missing-glyph FAIL."""
+        try:
+            import matplotlib  # noqa: F401
+        except ImportError:
+            self.skipTest("matplotlib not installed")
+
+        ev = _load_module("editorial_viz", "skills/plot-editorial/scripts/editorial_viz.py")
+        self.assertFalse(
+            ev._is_glyph_issue(
+                "findfont: Failed to find font weight normal for WenQuanYi Zen Hei, now using 500."
+            )
+        )
+        self.assertFalse(
+            ev._is_glyph_issue(
+                "findfont: Failed to find font weight bold for WenQuanYi Zen Hei, now using 500."
+            )
+        )
+        self.assertTrue(ev._is_glyph_issue("Glyph 20013 (\\N{CJK UNIFIED IDEOGRAPH-4E2D}) missing from font(s) DejaVu Sans."))
+        self.assertTrue(ev._is_glyph_issue("findfont: Font family 'NonExistentFont' not found."))
+
     def test_doctor_json_output(self):
         """doctor.py --json must always emit valid structured JSON without crashing."""
         res = subprocess.run(

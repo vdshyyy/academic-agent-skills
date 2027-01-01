@@ -1364,6 +1364,14 @@ def style_minimal_axes(
 # Programmatic Visual QA (absorbed from dsh/visual_qa.py + modelviz)
 # ---------------------------------------------------------------------------
 _GLYPH_MARKERS = ("missing from", "Glyph", "findfont")
+_BENIGN_FONT_WARNINGS = ("Failed to find font weight",)
+
+
+def _is_glyph_issue(msg: str) -> bool:
+    """True for real missing-glyph / missing-font-family warnings; ignores harmless weight fallbacks (e.g. Linux WenQuanYi weight 500)."""
+    if any(b in msg for b in _BENIGN_FONT_WARNINGS):
+        return False
+    return any(k in msg for k in _GLYPH_MARKERS)
 
 
 def audit_figure(fig: plt.Figure, clip_tol_px: float = 3.0, overlap_tol_px: float = 1.5) -> List[Tuple[str, str]]:
@@ -1379,7 +1387,7 @@ def audit_figure(fig: plt.Figure, clip_tol_px: float = 3.0, overlap_tol_px: floa
     class _Handler(logging.Handler):
         def emit(self, record):
             msg = record.getMessage()
-            if any(k in msg for k in _GLYPH_MARKERS):
+            if _is_glyph_issue(msg):
                 glyph_msgs.append(msg)
 
     h = _Handler()
@@ -1395,7 +1403,7 @@ def audit_figure(fig: plt.Figure, clip_tol_px: float = 3.0, overlap_tol_px: floa
             buf.close()
         for w in wlist:
             s = str(w.message)
-            if any(k in s for k in _GLYPH_MARKERS):
+            if _is_glyph_issue(s):
                 glyph_msgs.append(s)
     finally:
         mpl_logger.removeHandler(h)
