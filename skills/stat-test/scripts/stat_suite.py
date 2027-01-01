@@ -18,7 +18,8 @@ import sys
 import warnings
 from pathlib import Path
 
-warnings.filterwarnings("ignore")
+warnings.filterwarnings("ignore", category=FutureWarning)
+warnings.filterwarnings("ignore", category=DeprecationWarning)
 try:
     sys.stdout.reconfigure(encoding="utf-8")
 except Exception:
@@ -60,7 +61,21 @@ def _signed_cohen_d(x: np.ndarray, y: np.ndarray) -> float:
     nx, ny = len(x), len(y)
     vx, vy = np.var(x, ddof=1), np.var(y, ddof=1)
     sp = math.sqrt(((nx - 1) * vx + (ny - 1) * vy) / max(1, nx + ny - 2))
-    return float((np.mean(x) - np.mean(y)) / sp) if sp > 0 else 0.0
+    diff = float(np.mean(x) - np.mean(y))
+    if sp > 0:
+        return float(diff / sp)
+    if abs(diff) <= 1e-12:
+        return 0.0
+    return float("nan")
+
+
+def _cohen_d_ci95(d: float, nx: int, ny: int) -> tuple[float, float]:
+    """Hedges & Olkin (1985) asymptotic 95% CI for Cohen's d."""
+    if not math.isfinite(d) or nx < 2 or ny < 2:
+        return (float("nan"), float("nan"))
+    se = math.sqrt((nx + ny) / (nx * ny) + (d * d) / (2.0 * (nx + ny)))
+    z = float(stats.norm.ppf(0.975))
+    return (d - z * se, d + z * se)
 
 
 def cmd_compare2(args) -> str:
@@ -85,6 +100,17 @@ def cmd_compare2(args) -> str:
     p_val = float(row["p_val"])
     ci = row["CI95"]
     d_signed = _signed_cohen_d(x, y)
+    d_lo, d_hi = _cohen_d_ci95(d_signed, len(x), len(y))
+    d_cell = (
+        f"$d = {d_signed:+.3f}$ (95% CI [{d_lo:+.3f}, {d_hi:+.3f}])"
+        if math.isfinite(d_signed)
+        else "未定义（合并标准差 $s_p = 0$，常量组退化）"
+    )
+    d_inline = (
+        f"Cohen's $d = {d_signed:+.2f}$（95% CI $[{d_lo:+.2f}, {d_hi:+.2f}]$）"
+        if math.isfinite(d_signed)
+        else "Cohen's $d$ 未定义（两组均为零方差常量但均值不等）"
+    )
     bf10 = row["BF10"] if "BF10" in welch.columns else "—"
 
     # 3. Non-parametric robustness check (Mann-Whitney U)
@@ -103,9 +129,9 @@ def cmd_compare2(args) -> str:
     L.append(f"\n- **方差齐性（Levene 检验）**：$F = {hom['statistic']:.3f}$，$p$ {_fmt_p(hom['p_value'])}（提示：主分析已预指定 Welch t 检验，不依赖等方差假设）。\n")
 
     L.append("## 二、主分析与稳健性检验结果\n")
-    L.append("| 检验方法 | 统计量 | 自由度 | 精确 $p$ 值 | 有符号效应量 | 差值 95% CI | 贝叶斯因子 $\\text{BF}_{10}$ |")
+    L.append("| 检验方法 | 统计量 | 自由度 | 精确 $p$ 值 | 有符号效应量（含 95% CI） | 均值差 95% CI | 贝叶斯因子 $\\text{BF}_{10}$ |")
     L.append("|---|---|---|---|---|---|---|")
-    L.append(f"| **Welch 独立 t 检验（主分析）** | $t = {t_val:.3f}$ | {dof:.2f} | {_fmt_p(p_val)} | $d = {d_signed:+.3f}$ | [{ci[0]:.3f}, {ci[1]:.3f}] | {bf10} |")
+    L.append(f"| **Welch 独立 t 检验（主分析）** | $t = {t_val:.3f}$ | {dof:.2f} | {_fmt_p(p_val)} | {d_cell} | [{ci[0]:.3f}, {ci[1]:.3f}] | {bf10} |")
     L.append(f"| Mann-Whitney U（非参稳健对照） | $U = {u_val:.1f}$ | — | {_fmt_p(p_mwu)} | $r_{{rb}} = {rbc:+.3f}$ | — | — |")
 
     diff = float(np.mean(x) - np.mean(y))
@@ -134,7 +160,7 @@ def cmd_compare2(args) -> str:
         f"> 采用预指定的 Welch 独立样本 $t$ 检验比较「{g1}」（$n = {len(x)}$，$M = {np.mean(x):.2f}$，$SD = {np.std(x, ddof=1):.2f}$）"
         f"与「{g2}」（$n = {len(y)}$，$M = {np.mean(y):.2f}$，$SD = {np.std(y, ddof=1):.2f}$）在「{args.value}」上的差异。"
         f"结果显示，两组{sig_txt}（均值差 $\\Delta = {diff:+.2f}$，95% CI $[{ci[0]:.2f}, {ci[1]:.2f}]$，"
-        f"$t({dof:.2f}) = {t_val:.2f}$，$p$ {_fmt_p(p_val)}，Cohen's $d = {d_signed:+.2f}$，$\\text{{BF}}_{{10}} = {bf10}$）。"
+        f"$t({dof:.2f}) = {t_val:.2f}$，$p$ {_fmt_p(p_val)}，{d_inline}，$\\text{{BF}}_{{10}} = {bf10}$）。"
         f"{mwu_sentence}"
     )
     return "\n".join(L)

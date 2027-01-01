@@ -587,12 +587,18 @@ def build(df: pd.DataFrame, name: str) -> str:
             todo.append(f"- **[决策]** `{cname}`：缺失 **{mr:.0%}** → 建议 `--drop-high-missing 0.5` 删除整列")
         elif mr > 0.1:
             mech = missing_mechanism(df, c) or ""
-            if mech.startswith("MCAR"):
-                todo.append(f"- **[决策]** `{cname}`：缺失 {mr:.0%}，**MCAR** → 可中位数/均值插补（若做 ML，务必在训练集 fit 防泄漏）")
-            elif mech.startswith("MAR"):
-                todo.append(f"- **[决策]** `{cname}`：缺失 {mr:.0%}，**MAR** → 按相关变量分组插补或模型插补，别直接删行")
+            if mech.startswith("拒绝 MCAR"):
+                todo.append(
+                    f"- **[决策]** `{cname}`：缺失 {mr:.0%}，**已拒绝 MCAR（提示 MAR 或 MNAR）**"
+                    f" → 优先分组/多重插补并加 `--add-missing-flag {cname}` 保留缺失指示列，切勿直接删行"
+                )
+            elif mech.startswith("未检出与已观测数值变量的显著关联"):
+                todo.append(
+                    f"- **[决策]** `{cname}`：缺失 {mr:.0%}，未检出与观测数值列显著关联（仍须结合业务排查 MNAR）"
+                    f" → 排除 MNAR 后可中位数/均值插补（若做 ML，务必在训练集 fit 防泄漏）"
+                )
             else:
-                todo.append(f"- **[决策]** `{cname}`：缺失 {mr:.0%} → 核实是否 MNAR（可用 `--add-missing-flag {cname}` 保留缺失指示列）")
+                todo.append(f"- **[决策]** `{cname}`：缺失 {mr:.0%} → 核实缺失机制（可用 `--add-missing-flag {cname}` 保留缺失指示列）")
         if k == "高基数":
             todo.append(f"- **[决策]** `{cname}`：{s.nunique()} 个唯一值 → 若是 ID 建模前剔除；若是自由文本单独处理")
         if (s.astype(str) == "(跳过)").mean() > 0.1:

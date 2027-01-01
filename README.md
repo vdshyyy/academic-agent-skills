@@ -2,7 +2,7 @@
 
 一套面向 **统计学、科研实证、学术可视化、视觉终检、中文 Office 排版与数学建模竞赛** 的开源 AI Agent Skills 套件——共 **17 个活跃 Skill + 2 个静默共享库**，遵循开放 [Agent Skills](https://agentskills.io/) 标准（`SKILL.md`），兼容 **Antigravity、Claude Code、Codex、Cursor** 等主流 Agent。
 
-所有 Skill 均明确了 **相邻技能双向路由与防撞车边界**，配有 **GitHub Actions 语法/断链/核心逻辑单元测试** 及 **2026 国赛 B/C 双题零记忆全流程实跑样图**，强调 **离线纯 Python 可复现、确定性脚本辅助校验、独立视觉审校与跨平台 Office 渲染**（正式科研结论仍建议结合领域知识人工复核）。
+所有 Skill 均明确了 **相邻技能双向路由与防撞车边界**，配有 **Ubuntu + Windows 双平台 GitHub Actions CI（语法/断链/8 项核心行为单测/54 套绘图模板全量冒烟/单数据源端到端复现 Demo）** 及 **2026 国赛 B/C 双题零记忆全流程实跑样图**，强调 **离线纯 Python 可复现、确定性脚本辅助校验、独立视觉审校与跨平台 Office 渲染**（正式科研结论仍建议结合领域知识人工复核）。
 
 ---
 
@@ -198,10 +198,13 @@ cd skills/office-word && npm install && cd ../..
 # 4) 一键体检全部环境与渲染引擎（零外部依赖）
 python doctor.py
 
-# 5) 10 秒跑通端到端可复现 Demo（串联 stat-clean -> stat-test -> plot-editorial T5 -> audit_paper.py）
+# 5) 10 秒跑通单份数据端到端可复现 Demo（同一份脏表贯穿 stat-clean -> stat-test -> plot-editorial 0 WARN -> audit_paper.py）
 python examples/quick_demo/run_demo.py
+
+# 6) 批量冒烟验证全部 54 套科研绘图模板（可选）
+python tests/smoke_plot_templates.py --all
 ```
-- **开箱可复现验证**（[`examples/quick_demo/`](examples/quick_demo/README.md)）：固定种子 `seed=42` 的轻量闭环实验，同时已接入 GitHub Actions CI 每次自动真机验证。
+- **开箱可复现验证**（[`examples/quick_demo/`](examples/quick_demo/README.md)）：支持 `--seed <N>` 切换随机种子验证上下游联动，与 54 套绘图模板全量冒烟一同接入 Ubuntu + Windows 双平台 GitHub Actions CI。
 - **HTML/SVG 高清渲染**（`plot-diagram`）：自动调用本机已安装的 Chrome 或 Microsoft Edge 无头模式，无需额外安装浏览器驱动。
 - **Word / PPT 跨平台转 PDF 与视觉目检**（`office-word` / `office-ppt-*`）：Windows 装有 Microsoft Office 时优先走原生 COM 引擎（100% 忠实于 Office 分页与 OMML 渲染）；macOS / Linux 或未装 Office 时自动降级至 LibreOffice (`soffice --headless`) + `pymupdf`。
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 s5_kaplan_meier_risktable.py — Pure-SciPy/NumPy Kaplan-Meier Survival Curve + 95% Greenwood CI
-+ Censoring Marks + Aligned Risk Table + Exact Two-Group Log-Rank Test.
++ Censoring Marks + Aligned Risk Table + Asymptotic Two-Group Log-Rank Test.
 Zero external dependency (no lifelines required).
 """
 from __future__ import annotations
@@ -64,7 +64,7 @@ def km_estimator(times: np.ndarray, events: np.ndarray):
 
 
 def logrank_test(t1: np.ndarray, e1: np.ndarray, t2: np.ndarray, e2: np.ndarray):
-    """Exact Mantel-Haenszel two-group log-rank test (returns chi2, p_value)."""
+    """Asymptotic Mantel-Haenszel (chi-square) two-group log-rank test (returns chi2, p_value)."""
     all_event_t = np.unique(np.concatenate([t1[e1 == 1], t2[e2 == 1]]))
     o1_tot, e1_tot, var_tot = 0.0, 0.0, 0.0
     for ut in all_event_t:

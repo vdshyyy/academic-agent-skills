@@ -193,7 +193,8 @@ def _build_numeric_candidates(val, key_hint=""):
             for dec in (0, 1, 2, 3, 4):
                 s = f"{v:.{dec}f}"
                 candidates.add(s)
-                candidates.add(s.rstrip("0").rstrip("."))
+                if "." in s:
+                    candidates.add(s.rstrip("0").rstrip("."))
     else:
         candidates.add(str(val).strip())
     return [c for c in sorted(candidates, key=len, reverse=True) if c]
@@ -288,8 +289,19 @@ def check_frozen_numbers(text, numbers_path):
         if found_str is not None:
             matched.append({"key": key, "label": label, "value": val, "matched_as": found_str})
             if kws:
+                def _clause_window(pos_s, pos_e):
+                    left_bound = max(0, pos_s - 80)
+                    right_bound = min(len(norm_text), pos_e + 40)
+                    left_seg = norm_text[left_bound:pos_s]
+                    right_seg = norm_text[pos_e:right_bound]
+                    left_breaks = [m.end() for m in re.finditer(r"[。！？；，,\n]", left_seg)]
+                    c_start = left_bound + (left_breaks[-1] if left_breaks else 0)
+                    right_m = re.search(r"[。！？；，,\n]", right_seg)
+                    c_end = pos_e + (right_m.start() if right_m else len(right_seg))
+                    return norm_text[c_start:c_end]
+
                 in_ctx = any(
-                    any(kw in norm_text[max(0, s - 120): min(len(norm_text), e + 120)] for kw in kws)
+                    any(kw in _clause_window(s, e) for kw in kws)
                     for s, e in found_spans
                 )
                 if not in_ctx:
@@ -297,7 +309,7 @@ def check_frozen_numbers(text, numbers_path):
                         "category": "数值冻结-上下文错位",
                         "detail": (
                             f"冻结指标 `{label}` ({val}{unit}) 的数值 `{found_str}` 虽出现在全文中，"
-                            f"但未出现在预期关键词 {kws} 前后 120 字符窗口内，请核对是否存在指标张冠李戴"
+                            f"但未出现在预期关键词 {kws} 的同子句上下文内，请核对是否存在相邻指标张冠李戴"
                         ),
                     })
             if unit and unit not in text:

@@ -49,9 +49,11 @@ python scripts/render_slides.py out/final.pptx out/renders --dpi 144
 
 收到用户需求后，先判断走哪种模式：
 
-### 模式 A：从内置模板里挑
+- **开源版默认路由**：本仓库仅附 21 套中文版式参考索引，不含二进制 `.pptx` 源文件，因此**开箱默认优先走模式 B（用户自带 `.pptx` 模板）或模式 C（极简原创）**；仅当你本地已在 `templates/<slug>/` 下放入对应 `template.pptx` 并生成 `detail.json` 时，才启用模式 A。
 
-**默认走这条路。** 21 套内置模板覆盖了绝大多数中文场景。
+### 模式 A：从本地模板库里挑（需本地已配置 `.pptx` + `detail.json`）
+
+若你已在本地按 `templates/INDEX.md` 配置了对应的 `.pptx` 与 `detail.json`：
 
 1. **读 [`templates/INDEX.md`](./templates/INDEX.md)** ——一份精简清单，列出每套模板的风格、主色、适用场景、页数。
 2. **匹配用户输入** —— 把用户描述（场景、风格关键词、所需页面类型、颜色偏好）和每个模板的 intro.md 对比。

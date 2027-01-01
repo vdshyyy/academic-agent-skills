@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import subprocess
 import sys
 import tempfile
@@ -32,8 +33,32 @@ class TestCoreSkillsLogic(unittest.TestCase):
         target = REPO_ROOT / "skills/office-ppt-tpl/scripts/render_slides.py"
         self.assertTrue(target.is_file(), f"Missing shared renderer: {target}")
 
-    def test_audit_paper_omml_leak_and_context_swap(self):
-        """Verify OMML raw LaTeX detection and context_keywords swap detection."""
+    def test_audit_paper_integer_zero_not_stripped(self):
+        """Regression test: integer trailing zeros (80, 100, 1200) must NEVER be stripped to 8, 1, 12."""
+        audit = _load_module("audit_paper", "skills/math-reviewer/scripts/audit_paper.py")
+        c80 = audit._build_numeric_candidates(80)
+        c100 = audit._build_numeric_candidates(100)
+        c1200 = audit._build_numeric_candidates(1200)
+        self.assertIn("80", c80)
+        self.assertNotIn("8", c80)
+        self.assertIn("100", c100)
+        self.assertNotIn("1", c100)
+        self.assertIn("1200", c1200)
+        self.assertNotIn("12", c1200)
+        # Decimal trailing zeros still normalize cleanly (12.50 -> 12.5)
+        c125 = audit._build_numeric_candidates(12.50)
+        self.assertIn("12.5", c125)
+
+        # Paper containing wrong number '8%' must NOT match frozen value 80%
+        with tempfile.TemporaryDirectory() as tmp:
+            fn = Path(tmp) / "frozen_numbers.json"
+            fn.write_text(json.dumps({"paper_claims": {"recall": {"value": 80, "unit": "%", "label": "召回率"}}}), encoding="utf-8")
+            _, matched, missing, _ = audit.check_frozen_numbers("模型召回率仅为 8%。", str(fn))
+            self.assertEqual(len(matched), 0)
+            self.assertEqual(len(missing), 1)
+
+    def test_audit_paper_omml_leak_and_adjacent_context_swap(self):
+        """Verify OMML raw LaTeX detection and clause-level adjacent metric swap detection."""
         audit = _load_module("audit_paper", "skills/math-reviewer/scripts/audit_paper.py")
 
         # 1. OMML leak scanner catches raw LaTeX control sequences in <m:t>
@@ -44,7 +69,7 @@ class TestCoreSkillsLogic(unittest.TestCase):
         )
         self.assertGreaterEqual(len(omml_hits), 1)
 
-        # 2. Context-keyword check catches swapped metrics (Accuracy 95% vs Recall 80%)
+        # 2. Adjacent clause metric swap (NO filler text between swapped metrics!)
         with tempfile.TemporaryDirectory() as tmp:
             fn = Path(tmp) / "frozen_numbers.json"
             fn.write_text(
@@ -59,16 +84,21 @@ class TestCoreSkillsLogic(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            # Deliberately put 200+ filler chars between swapped metrics so window doesn't cross-match
-            swapped_text = "模型最终评估结果：准确率达到 80%。" + ("测试段落占位文本。" * 25) + "同时模型召回率为 95%。"
-            mode, matched, missing, warnings = audit.check_frozen_numbers(swapped_text, str(fn))
+            swapped_adjacent = "模型的准确率为 80%，召回率为 95%。"
+            mode, matched, missing, warnings = audit.check_frozen_numbers(swapped_adjacent, str(fn))
             self.assertEqual(mode, "explicit")
             self.assertEqual(len(missing), 0)
             ctx_warns = [w for w in warnings if w["category"] == "数值冻结-上下文错位"]
-            self.assertEqual(len(ctx_warns), 2, f"Expected 2 context swap warnings, got: {warnings}")
+            self.assertEqual(len(ctx_warns), 2, f"Expected 2 adjacent context swap warnings, got: {warnings}")
 
-    def test_stat_clean_missing_mechanism_rigor(self):
-        """Verify missing_mechanism never claims proven MCAR and distinguishes MCAR rejection."""
+            # Correctly paired adjacent sentence must pass with 0 context warnings
+            correct_adjacent = "模型的准确率为 95%，召回率为 80%。"
+            _, _, missing_ok, warns_ok = audit.check_frozen_numbers(correct_adjacent, str(fn))
+            self.assertEqual(len(missing_ok), 0)
+            self.assertEqual([w for w in warns_ok if w["category"] == "数值冻结-上下文错位"], [])
+
+    def test_stat_clean_missing_mechanism_rigor_and_downstream_advice(self):
+        """Verify missing_mechanism never claims proven MCAR and downstream report triggers updated advice."""
         try:
             import numpy as np
             import pandas as pd
@@ -97,18 +127,20 @@ class TestCoreSkillsLogic(unittest.TestCase):
         self.assertIn("不能证明 MCAR", msg_indep)
         self.assertIn("MNAR", msg_indep)
 
-        # Case 3: Strongly associated missingness -> reject MCAR, mention both MAR and MNAR
+        # Case 3: Strongly associated missingness -> reject MCAR AND trigger downstream report suggestion
         y_dep = np.concatenate([rng.normal(10, 1, 40), rng.normal(0, 1, 160)])
         df_dep = pd.DataFrame({"x": x, "y_dep": y_dep})
         msg_dep = mr.missing_mechanism(df_dep, "x")
         self.assertIsNotNone(msg_dep)
         self.assertIn("拒绝 MCAR", msg_dep)
         self.assertIn("MNAR", msg_dep)
+        full_md = mr.build(df_dep, "dep_test")
+        self.assertIn("已拒绝 MCAR（提示 MAR 或 MNAR）", full_md)
 
-    def test_stat_test_compare2_opposite_direction_counterexample(self):
-        """Regression test: A=[1,2,3,4,50] vs B=[5,6,7,8,9] has positive mean diff (+5) but negative r_rb (-0.6)."""
+    def test_stat_test_compare2_opposite_direction_and_cohen_d_ci(self):
+        """Regression test: opposite-direction counterexample + Cohen's d 95% CI + zero-variance guard."""
         try:
-            import numpy as np  # noqa: F401
+            import numpy as np
             import pandas as pd
             import pingouin  # noqa: F401
         except ImportError:
@@ -119,6 +151,13 @@ class TestCoreSkillsLogic(unittest.TestCase):
             sys.path.insert(0, stat_scripts)
         ss = _load_module("stat_suite", "skills/stat-test/scripts/stat_suite.py")
 
+        # 1. Zero-variance distinct constant groups must NOT return d=0.0
+        d_const_diff = ss._signed_cohen_d(np.array([5.0, 5.0, 5.0, 5.0]), np.array([10.0, 10.0, 10.0, 10.0]))
+        self.assertTrue(math.isnan(d_const_diff), f"Expected NaN when sp=0 and diff!=0, got {d_const_diff}")
+        d_const_same = ss._signed_cohen_d(np.array([5.0, 5.0, 5.0]), np.array([5.0, 5.0, 5.0]))
+        self.assertEqual(d_const_same, 0.0)
+
+        # 2. Opposite direction counterexample + Cohen's d 95% CI presence
         with tempfile.TemporaryDirectory() as tmp:
             csv_path = Path(tmp) / "skewed.csv"
             pd.DataFrame(
@@ -130,8 +169,16 @@ class TestCoreSkillsLogic(unittest.TestCase):
             args = types.SimpleNamespace(input=str(csv_path), sheet=None, group="group", value="val")
             report = ss.cmd_compare2(args)
             self.assertIn("方向相反", report)
+            self.assertIn("95% CI", report)
             self.assertNotIn("方向及显著性结论一致", report)
             self.assertNotIn("稳健性复核方向一致", report)
+
+    def test_plot_sci_km_logrank_labeled_asymptotic(self):
+        """Regression test: chi-square log-rank test in plot-sci must not be mislabeled as Exact."""
+        src = (REPO_ROOT / "skills/plot-sci/templates/s5_kaplan_meier_risktable.py").read_text(encoding="utf-8")
+        self.assertNotIn("Exact Two-Group Log-Rank", src)
+        self.assertNotIn("Exact Mantel-Haenszel", src)
+        self.assertIn("Asymptotic", src)
 
     def test_editorial_viz_ignores_benign_font_weight_fallback(self):
         """Linux single-weight CJK fonts (e.g. WenQuanYi Zen Hei weight 500) must not trigger false missing-glyph FAIL."""
