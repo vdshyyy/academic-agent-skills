@@ -89,7 +89,7 @@ def build_figure(out_stem: Path) -> dict:
     ax_r.set_xlim(-0.18, 0.95)
     ax_r.set_ylim(min(-1.5, ci_lo - 2.0), max(ci_hi + 5.8, mean_diff + 6.5))
     ax_r.set_xticks([0])
-    ax_r.set_xticklabels(["干预后 − 干预前\n(Bootstrap 5000次)"])
+    ax_r.set_xticklabels(["干预后 - 干预前\n(Bootstrap 5000次)"])
     ax_r.set_ylabel("配对均值差 $\\Delta$")
     vc.add_panel_label(ax_r, "b", ctx, x=-0.22, y=1.05)
 

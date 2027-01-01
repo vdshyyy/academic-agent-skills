@@ -81,7 +81,7 @@ def build_figure(out_stem: Path) -> dict:
         ax_tor.text(hi_v + 0.35, yp, f"{hi_v:+.1f}%", va="center", ha="left", fontsize=7.4, color=tok["ink_primary"])
 
     top_c = span_cols[-1]
-    leg_l = mpatches.Patch(facecolor=(top_c[0], top_c[1], top_c[2], 0.34), edgecolor=(top_c[0], top_c[1], top_c[2], 0.95), lw=1.05, label="参数 −20% 扰动")
+    leg_l = mpatches.Patch(facecolor=(top_c[0], top_c[1], top_c[2], 0.34), edgecolor=(top_c[0], top_c[1], top_c[2], 0.95), lw=1.05, label="参数 -20% 扰动")
     leg_r = mpatches.Patch(facecolor=(top_c[0], top_c[1], top_c[2], 0.96), edgecolor="none", label="参数 +20% 扰动")
 
     ax_tor.set_yticks(y_t)

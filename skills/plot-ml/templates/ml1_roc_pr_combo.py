@@ -70,7 +70,7 @@ def build_figure(out_stem: Path) -> dict:
     ax_roc.set_ylim(-0.02, 1.03)
     ax_roc.set_xticks([0, 0.2, 0.4, 0.6, 0.8, 1.0])
     ax_roc.set_yticks([0, 0.2, 0.4, 0.6, 0.8, 1.0])
-    ax_roc.set_xlabel("假阳性率 (1 − 特异度)")
+    ax_roc.set_xlabel("假阳性率 (1 - 特异度)")
     ax_roc.set_ylabel("真阳性率 (灵敏度)")
     ax_roc.legend(loc="lower right", frameon=False, fontsize=7.6)
     vc.add_panel_label(ax_roc, "a", ctx, x=-0.13, y=1.05)
