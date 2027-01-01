@@ -635,6 +635,10 @@ def build_causal_dag(spec: Dict[str, Any], preset: str = "paper") -> Tuple[str, 
 
     edge_svg = []
     for e in edges:
+        if e["from"] not in nmap:
+            raise ValueError(f"causal_dag edge references unknown 'from' node id: {e['from']!r}")
+        if e["to"] not in nmap:
+            raise ValueError(f"causal_dag edge references unknown 'to' node id: {e['to']!r}")
         a = nmap[e["from"]]
         b = nmap[e["to"]]
         x1, y1 = float(a["x"]), float(a["y"])

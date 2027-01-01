@@ -168,6 +168,8 @@ def _safe_levene(df: pd.DataFrame, value_col: str, group_col: str) -> Dict[str, 
 
 
 def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
+    if args.value == args.group:
+        raise SystemExit(f"compare2 参数无效：--value 与 --group 不能为同一列 ({args.value!r})")
     df_raw = _load(Path(args.input), args.sheet)[[args.value, args.group]].copy()
     df_raw[args.value] = pd.to_numeric(df_raw[args.value], errors="coerce")
     df_raw[args.value] = df_raw[args.value].replace([np.inf, -np.inf], np.nan)
@@ -388,6 +390,8 @@ def cmd_compare2(args) -> str:
 
 
 def _anova_core(args) -> Tuple[str, Dict[str, Any]]:
+    if args.value == args.group:
+        raise SystemExit(f"anova 参数无效：--value 与 --group 不能为同一列 ({args.value!r})")
     df_raw = _load(Path(args.input), args.sheet)[[args.value, args.group]].copy()
     df_raw[args.value] = pd.to_numeric(df_raw[args.value], errors="coerce")
     df_raw[args.value] = df_raw[args.value].replace([np.inf, -np.inf], np.nan)
@@ -963,6 +967,8 @@ def cmd_corr(args) -> str:
 
 
 def _crosstab_core(args) -> Tuple[str, Dict[str, Any]]:
+    if args.row == args.col:
+        raise SystemExit(f"crosstab 参数无效：--row 与 --col 不能为同一列 ({args.row!r})")
     df = _load(Path(args.input), args.sheet)[[args.row, args.col]].dropna()
     ct = pd.crosstab(df[args.row].astype(str), df[args.col].astype(str))
     obs = ct.to_numpy(dtype=float)

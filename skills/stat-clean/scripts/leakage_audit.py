@@ -96,6 +96,21 @@ def audit_split_leakage(
                     if lo_a <= hi_b and lo_b <= hi_a:
                         risks += 1
                         L.append(f"\n- ⚠️ **时间区间重叠**：`{a}` [{lo_a.date()} ~ {hi_a.date()}] 与 `{b}` [{lo_b.date()} ~ {hi_b.date()}] 存在时间交叠（若是预测未来任务，请改用时间切分 `TimeSeriesSplit`！）")
+                    else:
+                        # Detect reverse time-travel (e.g., train split strictly AFTER val/test split)
+                        al, bl = a.lower(), b.lower()
+                        a_is_train = any(k in al for k in ("train", "tr"))
+                        b_is_train = any(k in bl for k in ("train", "tr"))
+                        a_is_eval = any(k in al for k in ("test", "val", "dev", "eval"))
+                        b_is_eval = any(k in bl for k in ("test", "val", "dev", "eval"))
+                        if (a_is_train and b_is_eval and lo_a > hi_b) or (b_is_train and a_is_eval and lo_b > hi_a):
+                            risks += 1
+                            tr_n, tr_r = (a, ranges[a]) if a_is_train else (b, ranges[b])
+                            ev_n, ev_r = (b, ranges[b]) if a_is_train else (a, ranges[a])
+                            L.append(
+                                f"\n- ⚠️ **反向时间穿越（未来信息泄漏）**：训练集 `{tr_n}` [{tr_r[0].date()} ~ {tr_r[1].date()}] "
+                                f"整体晚于评估集 `{ev_n}` [{ev_r[0].date()} ~ {ev_r[1].date()}]，严禁拿未来数据训练预测过去！"
+                            )
 
     # 3. Missingness shift across splits
     L.append("\n## 四、各切分缺失率漂移核验（差值 ≥ 10%）\n")

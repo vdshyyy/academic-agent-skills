@@ -98,17 +98,38 @@ def extract_docx(path):
         for name in xml_targets:
             root = ET.fromstring(z.read(name))
             base = os.path.basename(name)
-            for p in root.iter(f"{w_ns}p"):
-                # Interleave <w:t> and inline <m:t> in exact document order so inline OMML
-                # values stay inside their host sentence/clause context for frozen-number audit.
-                texts = [
+            def _p_text(p_el):
+                return "".join(
                     el.text
-                    for el in p.iter()
+                    for el in p_el.iter()
                     if el.tag in (f"{w_ns}t", f"{m_ns}t") and el.text
-                ]
-                line = "".join(texts).strip()
-                if line:
-                    paragraphs.append(f"[{base}] {line}" if name != "word/document.xml" else line)
+                ).strip()
+
+            container = root.find(f"{w_ns}body")
+            if container is None:
+                container = root
+            for child in list(container):
+                if child.tag == f"{w_ns}p":
+                    line = _p_text(child)
+                    if line:
+                        paragraphs.append(f"[{base}] {line}" if name != "word/document.xml" else line)
+                elif child.tag == f"{w_ns}tbl":
+                    # Join each table row's cells on ONE line so table-only metrics keep their row label in context!
+                    for tr in child.findall(f"{w_ns}tr"):
+                        cell_strs = []
+                        for tc in tr.findall(f"{w_ns}tc"):
+                            c_lines = [_p_text(p) for p in tc.findall(f"{w_ns}p")]
+                            c_txt = " ".join(x for x in c_lines if x).strip()
+                            if c_txt:
+                                cell_strs.append(c_txt)
+                        row_line = " | ".join(cell_strs).strip()
+                        if row_line:
+                            paragraphs.append(f"[{base}] {row_line}" if name != "word/document.xml" else row_line)
+                else:
+                    for p in child.iter(f"{w_ns}p"):
+                        line = _p_text(p)
+                        if line:
+                            paragraphs.append(f"[{base}] {line}" if name != "word/document.xml" else line)
             # Extract all OMML <m:oMath> formulas via <m:t> nodes for formula-leak auditing
             for om in root.iter(f"{m_ns}oMath"):
                 m_texts = [mt.text for mt in om.iter(f"{m_ns}t") if mt.text]
@@ -261,6 +282,8 @@ def _build_numeric_candidates(val, key_hint="", decimals=None):
                         candidates.add(f"{mv}×10^{e_str}")
                         candidates.add(f"{mv}×10^{{{e_str}}}")
                         candidates.add(f"{mv}×10{e_sup}")
+                        candidates.add(f"{mv}×10{e_str}")
+                        candidates.add(f"{mv}×10{e_str.replace('-', '−')}")
                         candidates.add(f"{mv} × 10^{e_str}")
                         candidates.add(f"{mv}*10^{e_str}")
                         candidates.add(f"{mv}\\times 10^{{{e_str}}}")

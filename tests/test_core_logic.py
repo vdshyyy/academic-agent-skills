@@ -1318,6 +1318,149 @@ class TestCoreSkillsLogic(unittest.TestCase):
             self.assertEqual(rep_mix["status"], "FAIL")
             self.assertTrue(any("2.2" in str(item) for item in rep_mix["p0_issues"]), rep_mix["p0_issues"])
 
+    def test_v313_word_pipe_table_abs_omml_sci_and_table_only_audit(self):
+        r"""Red-team regression v3.1.3: pipe-table |y-\hat{y}| intact, OMML 1.5\times10^{-5} + table-only metric pass audit, fenced code/currency $."""
+        import re
+        import zipfile
+        audit = _load_module("audit_paper_v313", "skills/math-reviewer/scripts/audit_paper.py")
+        ow_dir = REPO_ROOT / "skills/office-word"
+        if not (ow_dir / "node_modules/docx").is_dir():
+            self.skipTest("office-word node_modules absent")
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            p_md = td / "v313.md"
+            p_md.write_text(
+                "# 跨模块契约验证\n\n"
+                "预算从 $100 增至 $200 美元，详见 *clean* 算法与误差 $1.5 \\times 10^{-5}$。\n\n"
+                "> 引用说明：支持块级引用与有序列表。\n\n"
+                "1. 第一步初始化。\n"
+                "2. 第二步收敛校验。\n\n"
+                "```python\n"
+                "x = 1 + 2\n"
+                "```\n\n"
+                "表 1 指标对比\n\n"
+                "| 指标 | 公式或数值 |\n"
+                "|---|---|\n"
+                "| MAE | $\\frac{1}{n}\\sum_{i=1}^n |y_i - \\hat{y}_i|$ |\n"
+                "| 对照组日均成本 | 412.50 元 |\n\n"
+                "AI 使用声明：仅用于自动回归验证。\n",
+                encoding="utf-8",
+            )
+            p_docx = td / "v313.docx"
+            r = subprocess.run(["node", str(ow_dir / "scripts/new_doc.js"), str(p_md), str(p_docx)], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            with zipfile.ZipFile(p_docx) as zf:
+                xml_str = zf.read("word/document.xml").decode("utf-8")
+            self.assertNotIn("```", xml_str)
+            self.assertNotIn("*clean*", xml_str)
+            self.assertNotIn("<m:oMath><m:r><m:t>100</m:t></m:r><m:r><m:t>增</m:t></m:r>", xml_str)
+            self.assertIn("$100 增至 $200", re.sub(r"<[^>]+>", "", xml_str))
+            r_val = subprocess.run([sys.executable, str(ow_dir / "scripts/office/validate.py"), str(p_docx)], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r_val.returncode, 0, r_val.stdout + r_val.stderr)
+
+            fn = td / "fn.json"
+            fn.write_text(json.dumps({"paper_claims": {
+                "err": {"value": 1.5e-5, "unit": "", "label": "误差", "context_keywords": ["误差"]},
+                "cost": {"value": 412.50, "unit": "元", "label": "对照组日均成本", "context_keywords": ["对照组日均成本"]},
+            }}, ensure_ascii=False), encoding="utf-8")
+            rep = audit.audit(str(p_docx), contest="cumcm", numbers_path=str(fn))
+            self.assertEqual(rep["status"], "PASS", f"v3.1.3 cross-module .docx audit failed: {rep}")
+
+    def test_v313_stat_clean_leading_zero_euro_comma_mixed_tz_winsor_and_reverse_time(self):
+        """Red-team regression v3.1.3: leading-zero IDs preserved, '12,5' not 10x, ($350.00), mixed tz, Inf winsorize & reverse time-travel."""
+        import numpy as np
+        import pandas as pd
+        mr = _load_module("make_report_v313", "skills/stat-clean/scripts/make_report.py")
+        cd = _load_module("clean_data_v313", "skills/stat-clean/scripts/clean_data.py")
+        la = _load_module("leakage_audit_v313", "skills/stat-clean/scripts/leakage_audit.py")
+
+        self.assertEqual(mr.strip_numeric_token("12,5"), (None, False))
+        self.assertEqual(mr.strip_numeric_token("1,250.50"), (1250.5, False))
+        self.assertEqual(mr.strip_numeric_token("($350.00)"), (-350.0, False))
+
+        df_raw = pd.DataFrame({
+            "zip": ["010000", "020000", "030000", "040000", "暂无"] * 3,
+            "ts": ["2026-01-01 08:00:00Z", "2026-01-01 09:00:00+08:00", "2026-01-01 10:00:00", "2026-01-02 11:00:00Z", "2026-01-02 12:00:00"] * 3,
+            "x": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0, np.inf],
+        })
+        rep_md = mr.build(df_raw, "v313_test")
+        self.assertIn("±Inf", rep_md)
+        df_cl, _, _ = cd.clean_dataframe(df_raw, winsorize_cols=["x"])
+        self.assertEqual(df_cl["zip"].iloc[0], "010000", "Leading-zero zip code must stay string")
+        self.assertTrue(np.all(np.isfinite(df_cl["x"].to_numpy(dtype=float))), "Inf must be clipped by winsorize")
+
+        df_rev = pd.DataFrame({
+            "split": ["train"] * 4 + ["test"] * 4,
+            "dt": ["2025-06-01", "2025-06-02", "2025-06-03", "2025-06-04", "2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"],
+        })
+        la_md = la.audit_split_leakage(df_rev, "split", time_col="dt")
+        self.assertIn("反向时间穿越", la_md)
+
+    def test_v313_plot_cli_and_stat_suite_horizontal_guards(self):
+        """Red-team regression v3.1.3: roc-pr float/Inf rejection, reg-diag collinearity, ranked-bar/tornado/heatmap Inf/empty, duplicate cols & DAG ValueError."""
+        import numpy as np
+        import pandas as pd
+        ad = _load_module("academic_diagrams_v313", "skills/plot-diagram/scripts/academic_diagrams.py")
+        cli = str(REPO_ROOT / "skills/viz-shared/plot_cli.py")
+        ss_cli = str(REPO_ROOT / "skills/stat-test/scripts/stat_suite.py")
+
+        with self.assertRaises(ValueError):
+            ad.build_causal_dag({"nodes": [{"id": "A", "x": 100, "y": 100}], "edges": [{"from": "A", "to": "MISSING"}]})
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            # roc-pr rejects float 0.5 labels and Inf scores cleanly
+            p_roc = td / "roc.csv"
+            pd.DataFrame({"y": [0.0, 0.5, 1.0, 1.0], "s": [0.1, 0.4, 0.8, 0.9]}).to_csv(p_roc, index=False)
+            r1 = subprocess.run([sys.executable, cli, "roc-pr", "--csv", str(p_roc), "--y-true", "y", "--score-cols", "s", "--out", str(td / "r1")], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r1.returncode, 0)
+            self.assertNotIn("Traceback", r1.stderr)
+
+            p_roc_inf = td / "roc_inf.csv"
+            pd.DataFrame({"y": [0, 0, 1, 1], "s": [0.1, np.inf, 0.8, 0.9]}).to_csv(p_roc_inf, index=False)
+            r2 = subprocess.run([sys.executable, cli, "roc-pr", "--csv", str(p_roc_inf), "--y-true", "y", "--score-cols", "s", "--out", str(td / "r2")], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r2.returncode, 0)
+            self.assertNotIn("Traceback", r2.stderr)
+
+            # reg-diag rejects collinearity cleanly
+            p_col = td / "col.csv"
+            xs = np.arange(1, 15, dtype=float)
+            pd.DataFrame({"x1": xs, "x2": 2.0 * xs, "y": 3.0 * xs + np.sin(xs)}).to_csv(p_col, index=False)
+            r3 = subprocess.run([sys.executable, cli, "reg-diag", "--csv", str(p_col), "--x", "x1,x2", "--y", "y", "--out", str(td / "r3")], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r3.returncode, 0)
+            self.assertNotIn("Traceback", r3.stderr)
+
+            # ranked-bar Inf, tornado all-dirty, heatmap 1-row all exit cleanly without Traceback
+            p_rb = td / "rb.csv"
+            pd.DataFrame({"lbl": ["A", "B"], "v": [np.inf, -np.inf]}).to_csv(p_rb, index=False)
+            r4 = subprocess.run([sys.executable, cli, "ranked-bar", "--csv", str(p_rb), "--label", "lbl", "--value", "v", "--out", str(td / "r4")], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r4.returncode, 0)
+            self.assertNotIn("Traceback", r4.stderr)
+
+            p_tn = td / "tn.csv"
+            pd.DataFrame({"lbl": ["A"], "lo": ["bad"], "hi": ["bad"]}).to_csv(p_tn, index=False)
+            r5 = subprocess.run([sys.executable, cli, "tornado", "--csv", str(p_tn), "--label", "lbl", "--low", "lo", "--high", "hi", "--baseline", "10", "--out", str(td / "r5")], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r5.returncode, 0)
+            self.assertNotIn("Traceback", r5.stderr)
+
+            p_hm = td / "hm.csv"
+            pd.DataFrame({"a": [1.0], "b": [2.0]}).to_csv(p_hm, index=False)
+            r6 = subprocess.run([sys.executable, cli, "heatmap", "--csv", str(p_hm), "--cols", "a,b", "--out", str(td / "r6")], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r6.returncode, 0)
+            self.assertNotIn("Traceback", r6.stderr)
+
+            # stat_suite compare2/anova/crosstab duplicate column rejection
+            p_dup = td / "dup.csv"
+            pd.DataFrame({"g": ["A", "A", "B", "B", "C", "C"], "v": [1, 2, 3, 4, 5, 6]}).to_csv(p_dup, index=False)
+            for cmd in (
+                [sys.executable, ss_cli, "compare2", str(p_dup), "--group", "g", "--value", "g"],
+                [sys.executable, ss_cli, "anova", str(p_dup), "--group", "g", "--value", "g"],
+                [sys.executable, ss_cli, "crosstab", str(p_dup), "--row", "g", "--col", "g"],
+            ):
+                rr = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+                self.assertNotEqual(rr.returncode, 0)
+                self.assertNotIn("Traceback", rr.stderr)
+
     def test_doctor_json_output(self):
         """doctor.py --json must always emit valid structured JSON without crashing."""
         res = subprocess.run(

@@ -137,13 +137,14 @@ def clean_dataframe(
                 fail_count = int(bad.sum())
                 if fail_count:
                     fail_samples = list(s[non_na_mask][bad].astype(str).unique()[:3])
-                # Warn on future dates (tz-safe; do NOT silently drop!)
+                # Warn on future dates (tz-safe incl. mixed-timezone object Series; do NOT silently drop!)
                 today_lim = pd.Timestamp(datetime.now() + timedelta(days=1))
                 ok_dt_raw = parsed_dt.dropna()
                 ok_dt_naive = mr.strip_tz_naive(ok_dt_raw)
                 fut_cnt = int((ok_dt_naive > today_lim).sum())
                 formatted = pd.Series(np.nan, index=df.index, dtype="object")
-                ok_dt = ok_dt_raw
+                ok_dt = ok_dt_naive if not pd.api.types.is_datetime64_any_dtype(ok_dt_raw) else ok_dt_raw
+                ok_dt = ok_dt.dropna()
                 ok_idx = ok_dt.index
                 has_time = bool(
                     len(ok_dt) > 0
@@ -306,7 +307,7 @@ def clean_dataframe(
     lo_q, hi_q = winsor_limits
     for wc in (winsorize_cols or []):
         if wc in df.columns and mr.is_real_numeric(df[wc]):
-            v = df[wc].dropna()
+            v = df[wc].replace([np.inf, -np.inf], np.nan).dropna()
             if len(v) >= 10:
                 lo_v, hi_v = float(v.quantile(lo_q)), float(v.quantile(hi_q))
                 clipped = int(((df[wc] < lo_v) | (df[wc] > hi_v)).sum())

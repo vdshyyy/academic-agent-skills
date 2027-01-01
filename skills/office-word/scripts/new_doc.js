@@ -149,6 +149,13 @@ function unicodeToLatex(text) {
  * @param {string} text - Text to detect
  * @returns {boolean}
  */
+function isCurrencyDollarSpan(inner) {
+  // Reject currency spans like "$100 增至 $200" (CJK without LaTeX commands) or "$100 to $200"
+  if (/[\u4e00-\u9fff]/.test(inner) && !/\\/.test(inner)) return true;
+  if (/^\d[\d,.]*\s+[A-Za-z]{2,}/.test(inner.trim()) && !/[\\^_=<>+\-*/]/.test(inner)) return true;
+  return false;
+}
+
 function containsMath(text) {
   // Detect Greek letters
   if (/[αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ]/.test(text)) return true;
@@ -158,8 +165,11 @@ function containsMath(text) {
   if (/[∞∑∏∫≤≥≠≈→←↔∈∉⊂⊃∀∃∧∨×÷±∓·…⋯′″⟨⟩]/.test(text)) return true;
   // Detect starred symbols like π*, Q* (but not plain words like Agent)
   if (/[A-Z]\*/.test(text)) return true;
-  // Detect $...$ LaTeX delimiters
-  if (/\$[^$]+\$/.test(text)) return true;
+  // Detect $...$ LaTeX delimiters (skipping currency spans like "$100 增至 $200")
+  const mIter = text.matchAll(/\$([^$]+)\$/g);
+  for (const m of mIter) {
+    if (!isCurrencyDollarSpan(m[1])) return true;
+  }
   return false;
 }
 
@@ -171,7 +181,7 @@ function containsCitation(text) {
 }
 
 function containsBoldOrCode(text) {
-  return /\*\*[^*]+\*\*|`[^`]+`/.test(text);
+  return /\*\*[^*]+\*\*|`[^`]+`|(?<!\*)\*(?!\s)[^*\n]+?(?<!\s)\*(?!\*)/.test(text);
 }
 
 /**
@@ -228,10 +238,11 @@ function parseInlineContentWithCitations(text, defaultBold = false) {
   // Combined regex (priority order):
   // 1. **bold** (prevents trailing * from colliding with [A-Z]* math rule)
   // 2. `inline code`
-  // 3. Citations [n] or [1,2] / [1-3] -> superscript
-  // 4. $...$ explicit LaTeX -> native Word OMML Math
-  // 5..9. Bare Unicode math tokens
-  const combinedPattern = /\*\*([^*]+)\*\*|`([^`]+)`|(\[\d+(?:[,\-–]\s*\d+)*\])|\$([^$]+)\$|([A-Z][₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ]+\*?\s*\([^)]+\))|([A-Z]\s*\([^)]*[αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ][^)]*\))|([αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ][₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ]*\*?)|([A-Za-z][₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ]+\*?)|([A-Z]\*)/g;
+  // 3. *italic* (non-empty, non-whitespace bounded)
+  // 4. Citations [n] or [1,2] / [1-3] -> superscript
+  // 5. $...$ explicit LaTeX -> native Word OMML Math (currency spans kept as plain text)
+  // 6..10. Bare Unicode math tokens
+  const combinedPattern = /\*\*([^*]+)\*\*|`([^`]+)`|(?<!\*)\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\*)|(\[\d+(?:[,\-–]\s*\d+)*\])|\$([^$]+)\$|([A-Z][₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ]+\*?\s*\([^)]+\))|([A-Z]\s*\([^)]*[αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ][^)]*\))|([αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ][₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ]*\*?)|([A-Za-z][₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ]+\*?)|([A-Z]\*)/g;
 
   let lastIndex = 0;
   let match;
@@ -263,15 +274,32 @@ function parseInlineContentWithCitations(text, defaultBold = false) {
         size: 21,
       }));
     } else if (match[3]) {
-      // Citation [n] - convert to superscript
+      // *italic* text
       children.push(new TextRun({
         text: match[3],
         bold: defaultBold,
+        italics: true,
+      }));
+    } else if (match[4]) {
+      // Citation [n] - convert to superscript
+      children.push(new TextRun({
+        text: match[4],
+        bold: defaultBold,
         superScript: true,
       }));
+    } else if (match[5] !== undefined) {
+      if (isCurrencyDollarSpan(match[5])) {
+        // Emit only literal '$' and resume scanning right after it so inner *italic*/**bold**/next $math$ still parse
+        children.push(new TextRun({ text: '$', bold: defaultBold }));
+        combinedPattern.lastIndex = match.index + 1;
+        lastIndex = match.index + 1;
+        continue;
+      }
+      const latex = unicodeToLatex(match[5]);
+      children.push(renderLatexToMath(latex, false, match[5], 'inline'));
     } else {
-      // Math content
-      const mathContent = match[4] || match[5] || match[6] || match[7] || match[8] || match[9];
+      // Bare Unicode math content
+      const mathContent = match[6] || match[7] || match[8] || match[9] || match[10];
       if (mathContent) {
         const latex = unicodeToLatex(mathContent);
         children.push(renderLatexToMath(latex, false, mathContent, 'inline'));
@@ -647,6 +675,20 @@ function getImageDimensions(buffer, imagePath) {
     }
   }
 
+  if (ext === '.gif' && buffer.length >= 10) {
+    return {
+      width: buffer.readUInt16LE(6),
+      height: buffer.readUInt16LE(8),
+    };
+  }
+
+  if (ext === '.bmp' && buffer.length >= 26) {
+    return {
+      width: globalThis.Math.abs(buffer.readInt32LE(18)),
+      height: globalThis.Math.abs(buffer.readInt32LE(22)),
+    };
+  }
+
   throw new Error(`Unable to read image dimensions: ${imagePath}`);
 }
 
@@ -680,7 +722,40 @@ function imageBlock(imagePath) {
 }
 
 function parsePipeTable(lines, startIndex) {
-  const splitRow = (ln) => ln.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+  // Split pipe cells while ignoring '|' inside $...$ math (e.g. |y_i - \hat{y}_i|), `...` code, or escaped \|
+  const splitRow = (ln) => {
+    const bodyStr = ln.trim().replace(/^\|/, '').replace(/\|$/, '');
+    const cells = [];
+    let cur = '';
+    let inMath = false;
+    let inCode = false;
+    for (let k = 0; k < bodyStr.length; k++) {
+      const ch = bodyStr[k];
+      if (ch === '\\' && k + 1 < bodyStr.length && bodyStr[k + 1] === '|' && !inMath && !inCode) {
+        cur += '|';
+        k += 1;
+        continue;
+      }
+      if (ch === '`' && !inMath) {
+        inCode = !inCode;
+        cur += ch;
+        continue;
+      }
+      if (ch === '$' && !inCode && (k === 0 || bodyStr[k - 1] !== '\\')) {
+        inMath = !inMath;
+        cur += ch;
+        continue;
+      }
+      if (ch === '|' && !inMath && !inCode) {
+        cells.push(cur.trim());
+        cur = '';
+        continue;
+      }
+      cur += ch;
+    }
+    cells.push(cur.trim());
+    return cells;
+  };
   const headers = splitRow(lines[startIndex]);
   const rows = [];
   let i = startIndex + 2; // skip separator row |---|---|
@@ -921,6 +996,55 @@ function buildContentFromMarkdown(markdownPath) {
       continue;
     }
 
+    if (/^```/.test(line)) {
+      // Fenced code block -> indented monospace lines (no raw ``` leakage)
+      i += 1;
+      const codeLines = [];
+      while (i < lines.length && !/^```/.test(lines[i].trim())) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length && /^```/.test(lines[i].trim())) {
+        i += 1;
+      }
+      for (const cl of codeLines) {
+        content.push(new Paragraph({
+          indent: { left: 480, firstLine: 0 },
+          spacing: { line: 240, lineRule: LineRuleType.AUTO },
+          children: [new TextRun({
+            text: cl.length ? cl : ' ',
+            font: { ascii: 'Consolas', hAnsi: 'Consolas', eastAsia: 'SimSun' },
+            size: 20,
+          })],
+        }));
+      }
+      continue;
+    }
+
+    if (/^>\s?/.test(line)) {
+      const qText = line.replace(/^>\s?/, '').trim();
+      if (qText) {
+        content.push(new Paragraph({
+          indent: { left: 480, firstLine: 0 },
+          children: parseInlineContentWithCitations(qText),
+        }));
+      }
+      i += 1;
+      continue;
+    }
+
+    if (/^\d+\.\s+/.test(line)) {
+      const itemText = line.replace(/^\d+\.\s+/, '').trim();
+      content.push(new Paragraph({
+        numbering: { reference: 'numbers', level: 0 },
+        children: containsMath(itemText) || containsCitation(itemText) || containsBoldOrCode(itemText)
+          ? parseInlineContentWithCitations(itemText)
+          : [new TextRun(itemText)],
+      }));
+      i += 1;
+      continue;
+    }
+
     if (/^- /.test(line)) {
       content.push(bullet(line.replace(/^- /, '').trim()));
       i += 1;
@@ -936,6 +1060,9 @@ function buildContentFromMarkdown(markdownPath) {
         !nextTrimmed ||
         nextTrimmed === '$$' ||
         nextTrimmed === '---' ||
+        /^```/.test(nextTrimmed) ||
+        /^>\s?/.test(nextTrimmed) ||
+        /^\d+\.\s+/.test(nextTrimmed) ||
         /^#/.test(nextTrimmed) ||
         /^!\[/.test(nextTrimmed) ||
         nextTrimmed.startsWith('<table>') ||

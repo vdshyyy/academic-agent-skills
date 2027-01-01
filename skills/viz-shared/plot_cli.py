@@ -259,10 +259,10 @@ def cmd_raincloud(args) -> Dict:
 # ---------------------------------------------------------------------------
 def cmd_ranked_bar(args) -> Dict:
     df = _load_table(Path(args.csv), args.sheet)[[args.label, args.value]].dropna().copy()
-    df[args.value] = pd.to_numeric(df[args.value], errors="coerce")
+    df[args.value] = pd.to_numeric(df[args.value], errors="coerce").replace([np.inf, -np.inf], np.nan)
     df = df.dropna().sort_values(args.value, ascending=False).reset_index(drop=True)
     if df.empty:
-        raise SystemExit("ranked-bar 输入表无有效数值记录")
+        raise SystemExit("ranked-bar 输入表无有效有限数值记录")
 
     ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.2)
     C = ctx["colors"]
@@ -317,9 +317,11 @@ def cmd_ranked_bar(args) -> Dict:
 # ---------------------------------------------------------------------------
 def cmd_tornado(args) -> Dict:
     df = _load_table(Path(args.csv), args.sheet)[[args.label, args.low, args.high]].dropna().copy()
-    df[args.low] = pd.to_numeric(df[args.low], errors="coerce")
-    df[args.high] = pd.to_numeric(df[args.high], errors="coerce")
+    df[args.low] = pd.to_numeric(df[args.low], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    df[args.high] = pd.to_numeric(df[args.high], errors="coerce").replace([np.inf, -np.inf], np.nan)
     df = df.dropna()
+    if df.empty:
+        raise SystemExit("tornado 输入表无有效有限数值记录")
     base = float(args.baseline)
     df["_swing"] = (df[args.high] - df[args.low]).abs()
     df = df.sort_values("_swing", ascending=True).reset_index(drop=True)  # largest at top
@@ -429,10 +431,26 @@ def cmd_reg_diag(args) -> Dict:
     import statsmodels.api as sm
 
     x_cols = [c.strip() for c in args.x.split(",") if c.strip()]
-    df = _load_table(Path(args.csv), args.sheet)[[args.y] + x_cols].dropna()
+    if not x_cols or len(set(x_cols)) != len(x_cols) or args.y in x_cols:
+        raise SystemExit(f"reg-diag 参数无效：--x 不能为空、重复或包含因变量 {args.y!r}")
+    df = _load_table(Path(args.csv), args.sheet)[[args.y] + x_cols].copy()
+    raw_non_null = int(df.notna().all(axis=1).sum())
+    for c in [args.y] + x_cols:
+        df[c] = pd.to_numeric(df[c], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    df = df.dropna()
+    if raw_non_null > 0 and len(df) < raw_non_null:
+        raise SystemExit(f"reg-diag 数值列包含 {raw_non_null - len(df)} 行非数值/非有限值，请先清洗数据")
+    if len(df) <= len(x_cols) + 2:
+        raise SystemExit(f"reg-diag 有效样本量不足（n={len(df)}，至少需要 > p+2 = {len(x_cols) + 2}）")
+    if float(df[args.y].nunique()) <= 1 or any(float(df[c].nunique()) <= 1 for c in x_cols):
+        raise SystemExit("reg-diag 因变量或自变量存在常量列（方差为 0），无法进行残差诊断")
     y = df[args.y].astype(float)
-    X = sm.add_constant(df[x_cols].astype(float))
+    X = sm.add_constant(df[x_cols].astype(float), has_constant="add")
+    if int(np.linalg.matrix_rank(X.to_numpy(dtype=float))) < X.shape[1]:
+        raise SystemExit("reg-diag 设计矩阵存在完全多重共线性（秩亏），无法进行 OLS 诊断")
     ols = sm.OLS(y, X).fit()
+    if float(ols.ssr) <= 1e-18 * max(float(np.sum((y - y.mean()) ** 2)), 1.0):
+        raise SystemExit("reg-diag 残差平方和几乎为 0（精确拟合），标准化残差退化不可绘制")
     infl = ols.get_influence()
 
     fitted = np.asarray(ols.fittedvalues, dtype=float)
@@ -640,12 +658,21 @@ def cmd_roc_pr(args) -> Dict:
     from sklearn.metrics import average_precision_score, precision_recall_curve, roc_auc_score, roc_curve
 
     score_cols = [c.strip() for c in args.score_cols.split(",") if c.strip()]
-    df = _load_table(Path(args.csv), args.sheet)[[args.y_true] + score_cols].dropna()
-    y_true = df[args.y_true].to_numpy(dtype=int)
-    if set(np.unique(y_true)) - {0, 1}:
-        raise SystemExit("roc-pr 的 --y-true 列必须为二分类 0/1")
+    df = _load_table(Path(args.csv), args.sheet)[[args.y_true] + score_cols].dropna().copy()
+    y_num = pd.to_numeric(df[args.y_true], errors="coerce")
+    if y_num.isna().any() or not np.all(np.isfinite(y_num.to_numpy(dtype=float))):
+        raise SystemExit("roc-pr 的 --y-true 列包含非数值或非有限值")
+    if not np.all(np.isin(y_num.to_numpy(dtype=float), [0.0, 1.0])):
+        bad_y = sorted({float(v) for v in y_num.unique() if v not in (0.0, 1.0)})[:5]
+        raise SystemExit(f"roc-pr 的 --y-true 列必须严格为二分类 0/1，检测到非法值: {bad_y}")
+    y_true = y_num.to_numpy(dtype=int)
     if len(np.unique(y_true)) < 2:
         raise SystemExit("roc-pr 的 --y-true 仅含单一类别，无法计算 ROC/PR 曲线与 AUC")
+    for col_name in score_cols:
+        sc = pd.to_numeric(df[col_name], errors="coerce")
+        if sc.isna().any() or not np.all(np.isfinite(sc.to_numpy(dtype=float))):
+            raise SystemExit(f"roc-pr 预测分数字段 {col_name!r} 包含非数值或 ±Inf，无法绘制 ROC/PR 曲线")
+        df[col_name] = sc.astype(float)
 
     ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.0)
     C, LS, tok = ctx["colors"], ctx["linestyles"], ctx["tokens"]
@@ -821,13 +848,20 @@ def cmd_heatmap(args) -> Dict:
         cols = [c.strip() for c in args.cols.split(",") if c.strip()]
         if len(cols) < 2:
             raise SystemExit("heatmap --cols 至少需要 2 个数值列")
-        sub = df_raw[cols].apply(pd.to_numeric, errors="coerce").dropna()
+        sub = df_raw[cols].apply(pd.to_numeric, errors="coerce").replace([np.inf, -np.inf], np.nan).dropna()
+        if len(sub) < 3:
+            raise SystemExit(f"heatmap --cols 有效样本量不足（n={len(sub)}，至少需要 3 行）")
+        const_cols = [c for c in cols if float(sub[c].nunique()) <= 1]
+        if len(const_cols) == len(cols):
+            raise SystemExit(f"heatmap --cols 所有列均为常量（方差为 0），无法计算相关矩阵")
         k = len(cols)
         mat = np.ones((k, k), dtype=float)
         pmat = np.zeros((k, k), dtype=float)
         for i in range(k):
             for j in range(i + 1, k):
-                if args.method == "spearman":
+                if float(sub.iloc[:, i].nunique()) <= 1 or float(sub.iloc[:, j].nunique()) <= 1:
+                    rv, pv = float("nan"), float("nan")
+                elif args.method == "spearman":
                     res = stats.spearmanr(sub.iloc[:, i], sub.iloc[:, j])
                     rv, pv = float(res.statistic), float(res.pvalue)
                 else:

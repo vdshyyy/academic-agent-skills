@@ -56,7 +56,12 @@ def normalize_date_text(val: str) -> str:
 
 
 def strip_tz_naive(dt_series: pd.Series) -> pd.Series:
-    """Convert timezone-aware datetime series to naive UTC for safe comparison against naive timestamps."""
+    """将带时区或混合时区的 datetime Series 统一转为 UTC 后去时区（tz-naive），避免与本地 Timestamp 比较崩栈。"""
+    if dt_series.empty:
+        return dt_series
+    if not pd.api.types.is_datetime64_any_dtype(dt_series):
+        # Mixed tz-aware & tz-naive strings return object dtype from pd.to_datetime(format="mixed")
+        return pd.to_datetime(dt_series, utc=True, errors="coerce").dt.tz_localize(None)
     if getattr(dt_series.dt, "tz", None) is not None:
         return dt_series.dt.tz_convert("UTC").dt.tz_localize(None)
     return dt_series
@@ -131,22 +136,32 @@ def detect_numeric_sentinels(s: pd.Series) -> List[Tuple[float, int]]:
 
 
 def strip_numeric_token(val: str) -> Tuple[Optional[float], bool]:
-    """尝试把带货币符号/千分位逗号/百分号/前置负号的脏数字文本解析为浮点，返回 (值, 是否百分号)。"""
+    """尝试把带货币符号/合法千分位逗号/百分号/前置负号/会计括号负数的脏数字文本解析为浮点，返回 (值, 是否百分号)。"""
     s = str(val).strip()
     if not s or s.lower() in TEXT_PSEUDO_NULLS:
         return None, False
     is_pct = s.endswith("%")
     s_clean = s.rstrip("%").strip().replace("−", "-")
     sign = ""
-    if s_clean.startswith(("-", "+")):
+    # Accounting negative format: ($350.00) or (1,200.5)
+    if s_clean.startswith("(") and s_clean.endswith(")") and len(s_clean) > 2:
+        sign = "-"
+        s_clean = s_clean[1:-1].strip()
+    elif s_clean.startswith(("-", "+")):
         sign = s_clean[0]
         s_clean = s_clean[1:].strip()
     s_clean = re.sub(r"^[¥￥$€£\s]+", "", s_clean)
     if sign and s_clean.startswith(("-", "+")):
         return None, False
-    s_clean = (sign + s_clean).replace(",", "").replace(" ", "")
+    # Validate thousands commas strictly (reject European decimal commas like '12,5' -> never silently 10x!)
+    s_no_space = s_clean.replace(" ", "")
+    if "," in s_no_space:
+        int_part = s_no_space.split(".", 1)[0]
+        if not re.match(r"^\d{1,3}(?:,\d{3})+$", int_part):
+            return None, False
+        s_no_space = s_no_space.replace(",", "")
     try:
-        num = float(s_clean)
+        num = float(sign + s_no_space)
         if math.isfinite(num):
             return num, is_pct
     except ValueError:
@@ -155,12 +170,16 @@ def strip_numeric_token(val: str) -> Tuple[Optional[float], bool]:
 
 
 def detect_dirty_numeric(s: pd.Series) -> Optional[Dict]:
-    """探测被存成文本的脏数值列（如 '¥1,250.50'、'18.5%'、含 '暂无' 的数字列）。"""
+    """探测被存成文本的脏数值列（如 '¥1,250.50'、'18.5%'、含 '暂无' 的数字列）；保护前导零编号/邮编不被误洗。"""
     if pd.api.types.is_numeric_dtype(s) or pd.api.types.is_datetime64_any_dtype(s):
         return None
     non_na = s.dropna().astype(str)
     real_vals = [v for v in non_na if v.strip().lower() not in TEXT_PSEUDO_NULLS]
     if len(real_vals) < 3:
+        return None
+    # Protect leading-zero code/zip/ID columns (e.g. '010000', '00123') from silent float conversion
+    lead_zero_cnt = sum(1 for v in real_vals if re.match(r"^0\d+$", v.strip()))
+    if lead_zero_cnt / len(real_vals) >= 0.30:
         return None
     parsed = 0
     pct_cnt = 0
@@ -467,7 +486,13 @@ def build(df: pd.DataFrame, name: str) -> str:
         k = classify(s)
         miss = f"{s.isna().mean():.1%}" if s.isna().any() else "0"
         if k in ("数值", "量表/有序") and is_real_numeric(s):
-            note = f"均值 {s.mean():.2f}，范围 [{s.min():.2f}, {s.max():.2f}]"
+            fin = s.replace([np.inf, -np.inf], np.nan).dropna()
+            inf_cnt = int(np.isinf(s.dropna().to_numpy(dtype=float)).sum()) if len(s.dropna()) else 0
+            if fin.empty:
+                note = f"全部为非有限值（±Inf 共 {inf_cnt} 个）"
+            else:
+                inf_tag = f"（⚠️ 含 {inf_cnt} 个 ±Inf 已剔除）" if inf_cnt else ""
+                note = f"均值 {fin.mean():.2f}，范围 [{fin.min():.2f}, {fin.max():.2f}]{inf_tag}"
         elif k == "脏数值(文本)":
             dn = detect_dirty_numeric(s) or {}
             samp = "、".join(dn.get("dirty_samples", [])[:2]) or "含脏格式"
@@ -488,7 +513,10 @@ def build(df: pd.DataFrame, name: str) -> str:
         L.append("| 变量 | 均值 | 标准差 | 中位数 | 最小 | 最大 | 偏度 |")
         L.append("|---|---|---|---|---|---|---|")
         for c in num:
-            s = df[c].dropna()
+            s_raw = df[c].dropna()
+            if s_raw.empty:
+                continue
+            s = s_raw.replace([np.inf, -np.inf], np.nan).dropna()
             if s.empty:
                 continue
             L.append(f"| {str(c).strip()[:20]} | {s.mean():.2f} | {s.std():.2f} | {s.median():.2f} "
