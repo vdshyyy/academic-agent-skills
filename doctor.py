@@ -44,9 +44,7 @@ def _check_windows_office_com() -> Tuple[bool, str]:
         return False, "non-Windows host"
     if not shutil.which("cscript"):
         return False, "cscript not found"
-    # Lightweight registry probe via PowerShell/reg (avoids launching Word UI)
-    for app, progid in (("Word", "Word.Application"), ("PowerPoint", "PowerPoint.Application")):
-        pass
+    # Lightweight registry probe via reg (avoids launching Word UI)
     found = []
     for name, progid in (("Word", "Word.Application"), ("PowerPoint", "PowerPoint.Application")):
         ok, _ = _cmd_version(["reg", "query", f"HKCR\\{progid}"], timeout=5)

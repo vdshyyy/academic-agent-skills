@@ -55,10 +55,10 @@ description: 数学建模的代码实现阶段：把模型说明落成可运行�
 - **分项 + 总账 + 状态闭环直走 `T5`**：凡需同时展示「多通道分项拆解（`a1/a2/a3`）+ 总供给/需求平衡总账（左下 `b`）+ 状态/SOC/库存闭环轨迹（右下 2 栏 `c`）」的调度或平衡图，直接复用 `plot-editorial` `T5`（`t5_decompose_balance_state.py`）四格模板。
 - **慎用共享负半轴**：仅个别分面有负值、其余恒非负时，优先绝对值同轴 + 实心/微透描框区分，避免在其余分面底下硬拉出大块恒空带。
 
-## 本机双 Python 环境与现代求解器路由
+## Python 运行环境与现代求解器路由
 
-- **系统默认 Python 3.11（`python`）**：用于 `stat-clean`、统计检验（`stat-test` / `pingouin 0.7`）、常规 `scipy` / `statsmodels` / `scikit-learn` / `networkx` 以及全部 7 个绘图 Skill。
-- **重型优化与符号环境（`.venv2`）**：`<SOLVER_VENV_PYTHON>`（已装 `cvxpy 1.9.2`、`highspy 1.15.1`、`sympy 1.14.0`、`scipy 1.17.1`、`torch 2.13.0`）——遇到 LP/MILP/凸规划/CVaR、复杂符号推导或轻量 PyTorch 求解时**直接调用该解释器运行**，无需重复装包。
+- **主 Python 环境（`python`，推荐 3.10+）**：用于 `stat-clean`、统计检验（`stat-test` / `pingouin`）、常规 `scipy` / `statsmodels` / `scikit-learn` / `networkx` 以及全部 7 个绘图 Skill。
+- **可选独立求解虚拟环境（`<SOLVER_VENV_PYTHON>`）**：如需避免污染基础环境，可在独立虚拟环境中按需安装 `cvxpy`、`highspy`、`sympy`（及轻量 `torch`），遇到 LP/MILP/凸规划/CVaR 或复杂符号推导时直接调用该解释器运行；若已装在主环境则直接用 `python`。
 - 求解与灵敏度分析红线详见 `../math-shared/references/现代优化与灵敏度指南.md`：**必须记录求解终止状态（非 Optimal 严禁标最优）并输出约束违约量与灵敏度扫描结果**。
 
 ## 执行顺序
@@ -95,7 +95,7 @@ description: 数学建模的代码实现阶段：把模型说明落成可运行�
 |---|---|
 | 数据附件尚未做前置探索分析或清洗 | `../stat-clean/SKILL.md`（体检报告 + 可控清洗） |
 | 需要假设检验、回归诊断、效应量或功效计算 | `../stat-test/SKILL.md`（`stat_suite.py`） |
-| 需凸优化/MILP/符号计算/灵敏度规范（`.venv2`） | `../math-shared/references/现代优化与灵敏度指南.md` |
+| 需凸优化/MILP/符号计算/灵敏度规范 | `../math-shared/references/现代优化与灵敏度指南.md` |
 | 开始实现 | `references/工作流程.md` |
 | 使用 MATLAB | `references/MATLAB规范.md` |
 | 画统计图 / 科研图（第一优先） | `../plot-editorial/SKILL.md` / `../plot-sci/SKILL.md` / `../plot-ml/SKILL.md` / `../plot-multivar/SKILL.md` / `../plot-network/SKILL.md` |

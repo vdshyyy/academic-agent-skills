@@ -175,7 +175,7 @@
 
 ### 1. 复制到你的 Agent 全局 Skills 目录
 ```bash
-git clone https://github.com/vdshyyy/academic-agent-skills.git
+git clone --depth=1 https://github.com/vdshyyy/academic-agent-skills.git
 ```
 将 `academic-agent-skills/skills/` 下的全部子文件夹（**注意保留两个静默共享库 `viz-shared` 和 `math-shared`**）复制到你所用 Agent 的 skills 目录：
 - **Antigravity / 通用 `.agents` 标准**：`~/.agents/skills/`

@@ -97,6 +97,23 @@ jobs:
               raise SystemExit(1)
           PY
 
-      - name: Run doctor.py smoke check (JSON output)
+      - name: Run doctor.py JSON schema smoke check
         run: |
-          python doctor.py --json || true
+          python - <<'PY'
+          import json, subprocess, sys
+
+          res = subprocess.run([sys.executable, "doctor.py", "--json"], capture_output=True, text=True)
+          if res.returncode not in (0, 1):
+              print("Unexpected exit code:", res.returncode, res.stderr)
+              raise SystemExit(1)
+          try:
+              data = json.loads(res.stdout)
+          except Exception as exc:
+              print("doctor.py did not emit valid JSON:", exc)
+              print("STDOUT:", res.stdout)
+              print("STDERR:", res.stderr)
+              raise SystemExit(1)
+          assert data.get("overall") in ("PASS", "WARN", "FAIL"), data
+          assert isinstance(data.get("checks"), list) and len(data["checks"]) >= 6, data
+          print(f"doctor.py JSON valid: overall={data['overall']}, checks={len(data['checks'])}")
+          PY
