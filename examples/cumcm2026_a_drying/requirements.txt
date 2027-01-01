@@ -1,0 +1,17 @@
+# Core scientific computing & numerical PDE solver (Python 3.11+)
+numpy>=1.26.0
+scipy>=1.11.0
+pandas>=2.1.0
+openpyxl>=3.1.0
+
+# Statistical diagnostics & hypothesis testing
+statsmodels>=0.14.0
+pingouin>=0.5.4
+
+# Publication-grade visualization & image QA
+matplotlib>=3.8.0
+pillow>=10.0.0
+
+# Optional: Word report generation (used when running src/build_paper.py)
+python-docx>=1.1.0
+lxml>=5.0.0

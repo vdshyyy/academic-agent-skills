@@ -1,0 +1,40 @@
+# Competition copyrighted materials & official data (DO NOT COMMIT)
+A题.pdf
+A题_原文.txt
+附件/
+result1.xlsx
+result2.xlsx
+result3.xlsx
+result4.xlsx
+result*.xlsx
+results/official/result*.xlsx
+
+# Synthetic end-to-end sandbox outputs & temporary build artifacts
+out_synthetic/
+results/synthetic/
+results/fallback_log.md
+render_pages/
+_qa_pages/
+完整论文_V1.docx
+论文证据大纲_W1.md
+*.log
+*.tmp
+*.bak
+~$*.xlsx
+~$*.docx
+
+# Python bytecode, caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+env/
+
+# IDE & OS metadata
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

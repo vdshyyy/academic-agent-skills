@@ -201,13 +201,18 @@ python doctor.py
 # 5) 跑通 6 阶段单份数据端到端可复现 Demo（stat-clean -> stat-test JSON -> plot_cli.py -> 真实 Word OMML .docx + OOXML XSD + audit_paper.py -> 真实 3 页 .pptx）
 python examples/quick_demo/run_demo.py --require-office
 
-# 6) 直接用统一真数据 CLI 画 8 类高频科研图（无需复制改模板源码）
+# 6) 跑通完整数模实战可复现工程（热质耦合 PDE + 随体动边界 ALE + 14 张出版图 + 300+ 原生 OMML Word 论文 + 零版权附件 --mode synthetic）
+python examples/cumcm2026_a_drying/run_all.py --mode synthetic
+
+# 7) 直接用统一真数据 CLI 画 8 类高频科研图（无需复制改模板源码）
 python skills/viz-shared/plot_cli.py raincloud --csv cleaned.csv --group group --value daily_cost_yuan --stats stat_result.json --out out/fig1 --strict-qa
 
-# 7) 批量冒烟验证全部 54 套科研绘图模板（可选）
+# 8) 批量冒烟验证全部 54 套科研绘图模板（可选）
 python tests/smoke_plot_templates.py --all
 ```
-- **开箱可复现验证**（[`examples/quick_demo/`](examples/quick_demo/README.md)）：支持 `--seed <N>` 切换随机种子验证 6 阶段全链路联动，与 13 项行为/统计学标准答案单测、54 套绘图模板全量冒烟一同接入 Ubuntu + Windows 双平台 GitHub Actions CI。
+- **开箱可复现验证**：
+  - 轻量 6 阶段端到端闭环（[`examples/quick_demo/`](examples/quick_demo/README.md)）：支持 `--seed <N>` 切换随机种子验证全链路联动，与 13 项行为/统计学标准答案单测、54 套绘图模板全量冒烟一同接入 Ubuntu + Windows 双平台 GitHub Actions CI。
+  - **完整数学建模可复现工程**（[`examples/cumcm2026_a_drying/`](examples/cumcm2026_a_drying/README.md)）：圆柱形中药材热风烘干热质耦合非稳态 PDE 与随体动边界（Landau–ALE）求解套件。内置 `--mode synthetic` 零版权附件一键复现（自动定位本仓库 `skills/`，无需预装全局技能），~1 分钟内输出全部 4 份结果表、14 张 300 DPI PNG+SVG 图表、`frozen_numbers.json`、300+ 原生 Word OMML 公式论文并通过 `audit_paper.py` 0 错通关。
 - **HTML/SVG 高清渲染**（`plot-diagram`）：自动调用本机已安装的 Chrome 或 Microsoft Edge 无头模式，无需额外安装浏览器驱动。
 - **Word / PPT 跨平台转 PDF 与视觉目检**（`office-word` / `office-ppt-*`）：Windows 装有 Microsoft Office 时优先走原生 COM 引擎（100% 忠实于 Office 分页与 OMML 渲染）；macOS / Linux 或未装 Office 时自动降级至 LibreOffice (`soffice --headless`) + `pymupdf`。
 

@@ -1,0 +1,99 @@
+{
+  "type": "layered_pipeline",
+  "preset": "paper",
+  "hide_header": true,
+  "width": 780,
+  "layers": [
+    {
+      "code": "LAYER 1",
+      "title": "数据输入、统计诊断与边界构造",
+      "note": "SI 单位统一",
+      "out_label": "光滑边界函数 T_{env}(t), C_{env}(t) 与保单调收缩半径 R(t)",
+      "modules": [
+        {
+          "name": "烘房温湿边界输入",
+          "tag": "附件 1 / 稳态外推",
+          "detail": "0–4 h 线性插值，4 h 后恒定 50°C/0.05"
+        },
+        {
+          "name": "半径收缩曲线表征",
+          "tag": "附件 2 / PCHIP",
+          "detail": "PCHIP 保单调样条 (dR/dt \\le 0)，双指数对照"
+        },
+        {
+          "name": "双模式复现验证",
+          "tag": "实测 / 解析合成",
+          "detail": "内置解析合成数据，支持全链独立复现"
+        }
+      ]
+    },
+    {
+      "code": "LAYER 2",
+      "title": "Q1–Q4 递进柱坐标热质耦合机理模型",
+      "note": "守恒散度 PDE",
+      "out_label": "统一归一化域 \\xi = r/R(t) \\in [0, 1] 半离散系统",
+      "modules": [
+        {
+          "name": "Q1 预热与 Q2 耦合",
+          "tag": "定域 R_0 = 2 cm",
+          "detail": "Q1 解耦 0.5 h；Q2 双向耦合 3 h"
+        },
+        {
+          "name": "Q3 全程定边界续算",
+          "tag": "与 Q2 同轨连续",
+          "detail": "续算至全截面 max C < 0.15 kg/kg"
+        },
+        {
+          "name": "Q4 动边界收缩模型",
+          "tag": "ALE 主 / Euler 对照",
+          "detail": "固相守恒 \\rho_d R^{2}=const；对比纯欧拉"
+        }
+      ]
+    },
+    {
+      "code": "LAYER 3",
+      "title": "表皮干壳刚性边界层高精度求解器",
+      "note": "FVM + 稀疏 BDF",
+      "out_label": "径向温湿剖面、精确事件时刻 t_{end} 与质量守恒残差",
+      "modules": [
+        {
+          "name": "守恒 FVM 与调和平均",
+          "tag": "tanh 加密 N=200",
+          "detail": "首格 14.8 \\mu m，破 Bi_m \\approx 8000 刚性"
+        },
+        {
+          "name": "Robin 闭合与保正积分",
+          "tag": "稀疏雅可比 BDF",
+          "detail": "块三对角模板，连续事件精定位 t_{end}"
+        },
+        {
+          "name": "动边界重采样映射",
+          "tag": "PCHIP 留空掩码",
+          "detail": "映射至 0–1.9 cm 及表面，r > R(t) 留空"
+        }
+      ]
+    },
+    {
+      "code": "LAYER 4",
+      "title": "多维数值验证、灵敏度分析与结果交付",
+      "note": "全链精度核验",
+      "modules": [
+        {
+          "name": "收敛与物理守恒校验",
+          "tag": "网格 / 容差 / 守恒",
+          "detail": "网格容差收敛，水分守恒误差 < 10^{-4}"
+        },
+        {
+          "name": "2D 校核与参数灵敏度",
+          "tag": "端面误差 / 龙卷风",
+          "detail": "2D 中截面误差校核与 \\pm 20% 灵敏度扫描"
+        },
+        {
+          "name": "标准结果与可视化",
+          "tag": "4 位小数规范",
+          "detail": "输出 result1–4.xlsx 及全套出版级图表"
+        }
+      ]
+    }
+  ]
+}
