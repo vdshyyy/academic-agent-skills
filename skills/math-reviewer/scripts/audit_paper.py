@@ -294,6 +294,10 @@ def check_frozen_numbers(text, numbers_path):
         return norm_text[c_start:c_end]
 
     _SCALE_PREFIX_CHARS = set("万千亿百十兆毫微纳公kKMGTmμµcd")
+    _DIMENSIONLESS_UNITS = frozenset({
+        "", "-", "—", "–", "/", "无", "无量纲", "无单位", "量纲一",
+        "dimensionless", "unitless", "none", "n/a", "na",
+    })
 
     def _unit_present(u_str, segment):
         if not u_str or not segment:
@@ -317,7 +321,8 @@ def check_frozen_numbers(text, numbers_path):
     for entry in entries:
         key = entry["key"]
         val = entry["value"]
-        unit = entry.get("unit", "")
+        raw_unit = str(entry.get("unit", "") or "").strip()
+        unit = "" if raw_unit.lower() in _DIMENSIONLESS_UNITS else raw_unit
         label = entry.get("label", key)
         kws = entry.get("context_keywords") or []
         decimals = entry.get("decimals")

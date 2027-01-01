@@ -177,6 +177,21 @@ class TestCoreSkillsLogic(unittest.TestCase):
             self.assertEqual(rep_conf["status"], "FAIL", f"Cross-section conflict (900 vs 100) was not blocked: {rep_conf}")
             self.assertTrue(any(x["category"] == "数值冻结-跨处数值冲突" for x in rep_conf["p0_issues"]))
 
+            # Dimensionless sentinel unit ('无量纲' / 'dimensionless') must NOT demand literal text '无量纲' in prose
+            fn_dimless = Path(tmp) / "frozen_dimless.json"
+            fn_dimless.write_text(
+                json.dumps({
+                    "paper_claims": {
+                        "r2": {"label": "拟合优度R2", "value": 0.9808, "unit": "无量纲", "context_keywords": ["R2"]}
+                    }
+                }, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            p_dimless = Path(tmp) / "dimless.md"
+            p_dimless.write_text("模型决定系数 R2 达到 0.9808。\nAI 使用声明：本地计算。", encoding="utf-8")
+            rep_dl = audit.audit(str(p_dimless), contest="cumcm", numbers_path=str(fn_dimless))
+            self.assertEqual(rep_dl["status"], "PASS", f"Dimensionless unit '无量纲' should not false-fail: {rep_dl}")
+
     def test_stat_clean_missing_mechanism_rigor_and_downstream_advice(self):
         """Verify missing_mechanism never claims proven MCAR and downstream report triggers updated advice."""
         try:
