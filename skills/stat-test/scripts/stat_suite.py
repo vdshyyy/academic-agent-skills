@@ -9,14 +9,18 @@ stat_suite.py — 端到端统计推断、假设诊断、效应量与论文级�
   anova    : 多组独立比较（Levene + One-way/Welch ANOVA + Games-Howell/Tukey 事后检验 + 偏 η² + Kruskal-Wallis）
   regress  : 多元线性回归（OLS + HC3 稳健标准误对照 + Koenker BP 异方差 + VIF + 可选 --ordered DW）
   power    : 先验样本量计算或已知样本量反推最小可检出效应量（敏感性分析 MDE）
+
+所有子命令均支持 `--json-out <path>` 导出严格 RFC 8259 结构化结果 JSON，供下游绘图与论文冻结账本直接读取。
 """
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import sys
 import warnings
 from pathlib import Path
+from typing import Any, Dict, Tuple
 
 warnings.filterwarnings("ignore", category=FutureWarning)
 warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -52,9 +56,31 @@ def _load(path: Path, sheet=None) -> pd.DataFrame:
 
 
 def _fmt_p(p: float) -> str:
-    if pd.isna(p):
+    if p is None or pd.isna(p) or not math.isfinite(float(p)):
         return "NaN"
     return "< 0.001" if p < 0.001 else f"= {p:.4f}"
+
+
+def _fmt_num(v: float, fmt: str = ".3f", fallback: str = "未定义") -> str:
+    if v is None or pd.isna(v) or not math.isfinite(float(v)):
+        return fallback
+    return format(float(v), fmt)
+
+
+def _json_safe(obj: Any) -> Any:
+    """Recursively convert numpy scalars and non-finite floats (NaN/Inf) into strict JSON values."""
+    if isinstance(obj, dict):
+        return {str(k): _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    if isinstance(obj, (np.bool_, bool)):
+        return bool(obj)
+    if isinstance(obj, (np.integer, int)):
+        return int(obj)
+    if isinstance(obj, (np.floating, float)):
+        f = float(obj)
+        return f if math.isfinite(f) else None
+    return obj
 
 
 def _signed_cohen_d(x: np.ndarray, y: np.ndarray) -> float:
@@ -69,7 +95,7 @@ def _signed_cohen_d(x: np.ndarray, y: np.ndarray) -> float:
     return float("nan")
 
 
-def _cohen_d_ci95(d: float, nx: int, ny: int) -> tuple[float, float]:
+def _cohen_d_ci95(d: float, nx: int, ny: int) -> Tuple[float, float]:
     """Hedges & Olkin (1985) asymptotic 95% CI for Cohen's d."""
     if not math.isfinite(d) or nx < 2 or ny < 2:
         return (float("nan"), float("nan"))
@@ -78,7 +104,34 @@ def _cohen_d_ci95(d: float, nx: int, ny: int) -> tuple[float, float]:
     return (d - z * se, d + z * se)
 
 
-def cmd_compare2(args) -> str:
+def _safe_normality_map(df: pd.DataFrame, value_col: str, group_col: str) -> Tuple[Dict[Any, float], list[str]]:
+    """Run per-group Shapiro-Wilk safely; record zero-variance constant groups instead of raising."""
+    norm_p: Dict[Any, float] = {}
+    const_groups: list[str] = []
+    for g, frame in df.groupby(group_col, sort=False, observed=True):
+        arr = frame[value_col].dropna().to_numpy(dtype=float)
+        if arr.size < 3 or float(np.ptp(arr)) == 0.0:
+            norm_p[g] = float("nan")
+            if arr.size >= 1 and float(np.ptp(arr)) == 0.0:
+                const_groups.append(str(g))
+            continue
+        try:
+            res = ac.check_normality(arr, name=str(g), plot=False)
+            norm_p[g] = float(res["p_value"])
+        except ValueError:
+            norm_p[g] = float("nan")
+    return norm_p, const_groups
+
+
+def _safe_levene(df: pd.DataFrame, value_col: str, group_col: str) -> Dict[str, Any]:
+    try:
+        hom = ac.check_homogeneity_of_variance(df, value_col, group_col, plot=False)
+        return {"statistic": float(hom["statistic"]), "p_value": float(hom["p_value"]), "degenerate": False}
+    except ValueError as exc:
+        return {"statistic": float("nan"), "p_value": float("nan"), "degenerate": True, "note": str(exc)}
+
+
+def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
     df = _load(Path(args.input), args.sheet)[[args.value, args.group]].dropna()
     groups = list(df[args.group].unique())
     if len(groups) != 2:
@@ -87,20 +140,37 @@ def cmd_compare2(args) -> str:
     x = df.loc[df[args.group] == g1, args.value].to_numpy(dtype=float)
     y = df.loc[df[args.group] == g2, args.value].to_numpy(dtype=float)
 
-    # 1. Descriptive assumption screen
-    norm_df = ac.check_normality_per_group(df, args.value, args.group, plot=False)
-    norm_p = dict(zip(norm_df["Group"], norm_df["p-value"]))
-    hom = ac.check_homogeneity_of_variance(df, args.value, args.group, plot=False)
+    # 1. Descriptive assumption screen (graceful on zero-variance constant groups)
+    norm_p, const_groups = _safe_normality_map(df, args.value, args.group)
+    hom = _safe_levene(df, args.value, args.group)
 
-    # 2. Prespecified Welch t-test (pingouin 0.7)
-    welch = pg.ttest(x, y, correction=True)
-    row = welch.iloc[0]
-    t_val = float(row["T"])
-    dof = float(row["dof"])
-    p_val = float(row["p_val"])
-    ci = row["CI95"]
+    vx = float(np.var(x, ddof=1)) if len(x) > 1 else 0.0
+    vy = float(np.var(y, ddof=1)) if len(y) > 1 else 0.0
+    both_constant = (vx == 0.0 and vy == 0.0)
+    diff = float(np.mean(x) - np.mean(y))
     d_signed = _signed_cohen_d(x, y)
     d_lo, d_hi = _cohen_d_ci95(d_signed, len(x), len(y))
+
+    # 2. Prespecified Welch t-test (graceful on degenerate zero-variance pairs)
+    if both_constant:
+        t_val = 0.0 if abs(diff) <= 1e-12 else math.copysign(float("inf"), diff)
+        dof = float("nan")
+        p_val = 1.0 if abs(diff) <= 1e-12 else 0.0
+        ci = [diff, diff]
+        bf10 = "—"
+    else:
+        welch = pg.ttest(x, y, correction=True)
+        row = welch.iloc[0]
+        t_val = float(row["T"])
+        dof = float(row["dof"])
+        p_val = float(row["p_val"])
+        ci = [float(row["CI95"][0]), float(row["CI95"][1])]
+        bf10 = str(row["BF10"]) if "BF10" in welch.columns else "—"
+
+    # 3. Non-parametric robustness check (Mann-Whitney U)
+    mwu = pg.mwu(x, y).iloc[0]
+    u_val, p_mwu, rbc = float(mwu["U_val"]), float(mwu["p_val"]), float(mwu["RBC"])
+
     d_cell = (
         f"$d = {d_signed:+.3f}$ (95% CI [{d_lo:+.3f}, {d_hi:+.3f}])"
         if math.isfinite(d_signed)
@@ -111,31 +181,56 @@ def cmd_compare2(args) -> str:
         if math.isfinite(d_signed)
         else "Cohen's $d$ 未定义（两组均为零方差常量但均值不等）"
     )
-    bf10 = row["BF10"] if "BF10" in welch.columns else "—"
-
-    # 3. Non-parametric robustness check (Mann-Whitney U)
-    mwu = pg.mwu(x, y).iloc[0]
-    u_val, p_mwu, rbc = float(mwu["U_val"]), float(mwu["p_val"]), float(mwu["RBC"])
 
     L = [f"# 两组独立比较统计分析报告（`{args.value}` 按 `{args.group}`）\n"]
     L.append("## 一、分组描述统计\n")
     L.append("| 组别 | 样本量 $n$ | 均值 | 标准差 | 中位数 | IQR | Shapiro $p$ |")
     L.append("|---|---|---|---|---|---|---|")
+    group_summaries = []
     for name, arr in [(g1, x), (g2, y)]:
         iqr = float(np.percentile(arr, 75) - np.percentile(arr, 25))
-        sp = float(norm_p.get(name, np.nan))
-        L.append(f"| {name} | {len(arr)} | {np.mean(arr):.3f} | {np.std(arr, ddof=1):.3f} | {np.median(arr):.3f} | {iqr:.3f} | {_fmt_p(sp)} |")
+        sp = float(norm_p.get(name, float("nan")))
+        m_v = float(np.mean(arr))
+        sd_v = float(np.std(arr, ddof=1)) if len(arr) > 1 else 0.0
+        med_v = float(np.median(arr))
+        sp_str = "常量组跳过" if str(name) in const_groups else _fmt_p(sp)
+        L.append(f"| {name} | {len(arr)} | {m_v:.3f} | {sd_v:.3f} | {med_v:.3f} | {iqr:.3f} | {sp_str} |")
+        group_summaries.append({
+            "name": str(name),
+            "n": int(len(arr)),
+            "mean": m_v,
+            "sd": sd_v,
+            "median": med_v,
+            "iqr": iqr,
+            "shapiro_p": sp,
+            "is_constant": str(name) in const_groups,
+        })
 
-    L.append(f"\n- **方差齐性（Levene 检验）**：$F = {hom['statistic']:.3f}$，$p$ {_fmt_p(hom['p_value'])}（提示：主分析已预指定 Welch t 检验，不依赖等方差假设）。\n")
+    if hom["degenerate"]:
+        L.append("\n- **方差齐性（Levene 检验）**：存在零方差常量组，Levene 检验不适用（已自动跳过并保留主检验退化提示）。\n")
+    else:
+        L.append(
+            f"\n- **方差齐性（Levene 检验）**：$F = {hom['statistic']:.3f}$，$p$ {_fmt_p(hom['p_value'])}"
+            "（提示：主分析已预指定 Welch t 检验，不依赖等方差假设）。\n"
+        )
+    if const_groups:
+        L.append(
+            f"- **⚠️ 退化边界提示**：组 {', '.join(const_groups)} 组内方差为 0（全部观测值相同），"
+            "请核实数据是否发生截断、定值填充或测量仪器饱和。\n"
+        )
 
     L.append("## 二、主分析与稳健性检验结果\n")
     L.append("| 检验方法 | 统计量 | 自由度 | 精确 $p$ 值 | 有符号效应量（含 95% CI） | 均值差 95% CI | 贝叶斯因子 $\\text{BF}_{10}$ |")
     L.append("|---|---|---|---|---|---|---|")
-    L.append(f"| **Welch 独立 t 检验（主分析）** | $t = {t_val:.3f}$ | {dof:.2f} | {_fmt_p(p_val)} | {d_cell} | [{ci[0]:.3f}, {ci[1]:.3f}] | {bf10} |")
+    t_cell = f"$t = {_fmt_num(t_val, '.3f', '∞（常量组分离）')}$"
+    dof_cell = _fmt_num(dof, ".2f", "—")
+    L.append(
+        f"| **Welch 独立 t 检验（主分析）** | {t_cell} | {dof_cell} | {_fmt_p(p_val)} | {d_cell} | "
+        f"[{ci[0]:.3f}, {ci[1]:.3f}] | {bf10} |"
+    )
     L.append(f"| Mann-Whitney U（非参稳健对照） | $U = {u_val:.1f}$ | — | {_fmt_p(p_mwu)} | $r_{{rb}} = {rbc:+.3f}$ | — | — |")
 
-    diff = float(np.mean(x) - np.mean(y))
-    sig_txt = "存在统计学显著差异" if p_val < 0.05 else "未观察到统计学显著差异"
+    sig_txt = "存在统计学显著差异" if (math.isfinite(p_val) and p_val < 0.05) else "未观察到统计学显著差异"
     opposite_dir = (diff * rbc < 0) and (abs(diff) > 1e-12) and (abs(rbc) > 1e-12)
     same_sig = (p_val < 0.05) == (p_mwu < 0.05)
     if opposite_dir:
@@ -160,28 +255,72 @@ def cmd_compare2(args) -> str:
         f"> 采用预指定的 Welch 独立样本 $t$ 检验比较「{g1}」（$n = {len(x)}$，$M = {np.mean(x):.2f}$，$SD = {np.std(x, ddof=1):.2f}$）"
         f"与「{g2}」（$n = {len(y)}$，$M = {np.mean(y):.2f}$，$SD = {np.std(y, ddof=1):.2f}$）在「{args.value}」上的差异。"
         f"结果显示，两组{sig_txt}（均值差 $\\Delta = {diff:+.2f}$，95% CI $[{ci[0]:.2f}, {ci[1]:.2f}]$，"
-        f"$t({dof:.2f}) = {t_val:.2f}$，$p$ {_fmt_p(p_val)}，{d_inline}，$\\text{{BF}}_{{10}} = {bf10}$）。"
+        f"$t({_fmt_num(dof, '.2f', '—')}) = {_fmt_num(t_val, '.2f', '∞')}$，$p$ {_fmt_p(p_val)}，{d_inline}，$\\text{{BF}}_{{10}} = {bf10}$）。"
         f"{mwu_sentence}"
     )
-    return "\n".join(L)
+
+    m1 = float(np.mean(x))
+    pct_reduction = ((m1 - float(np.mean(y))) / m1 * 100.0) if abs(m1) > 1e-12 else float("nan")
+    payload = _json_safe({
+        "command": "compare2",
+        "value_col": args.value,
+        "group_col": args.group,
+        "groups": group_summaries,
+        "levene": hom,
+        "welch": {
+            "t": t_val,
+            "dof": dof,
+            "p_value": p_val,
+            "mean_diff": diff,
+            "diff_ci95": ci,
+            "pct_reduction_g2_vs_g1": pct_reduction,
+            "bf10": bf10,
+        },
+        "effect_size": {
+            "cohen_d": d_signed,
+            "cohen_d_ci95": [d_lo, d_hi],
+            "defined": math.isfinite(d_signed),
+        },
+        "mwu": {
+            "U": u_val,
+            "p_value": p_mwu,
+            "rbc": rbc,
+        },
+        "consistency": {
+            "direction_consistent": not opposite_dir,
+            "significance_consistent": same_sig,
+            "opposite_direction": opposite_dir,
+            "summary_sentence": mwu_sentence,
+        },
+        "constant_groups": const_groups,
+        "constant_degenerate": both_constant,
+    })
+    return "\n".join(L), payload
 
 
-def cmd_anova(args) -> str:
+def cmd_compare2(args) -> str:
+    md, payload = _compare2_core(args)
+    if getattr(args, "json_out", None):
+        jp = Path(args.json_out)
+        jp.parent.mkdir(parents=True, exist_ok=True)
+        jp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+    return md
+
+
+def _anova_core(args) -> Tuple[str, Dict[str, Any]]:
     df = _load(Path(args.input), args.sheet)[[args.value, args.group]].dropna()
     groups = sorted(df[args.group].unique(), key=str)
     if len(groups) < 3:
         raise SystemExit(f"anova 至少需要 3 个分组，当前仅 {len(groups)} 个（两组请用 compare2）")
 
-    norm_df = ac.check_normality_per_group(df, args.value, args.group, plot=False)
-    norm_p = dict(zip(norm_df["Group"], norm_df["p-value"]))
-    hom = ac.check_homogeneity_of_variance(df, args.value, args.group, plot=False)
-    equal_var = bool(hom["p_value"] > 0.05)
+    norm_p, const_groups = _safe_normality_map(df, args.value, args.group)
+    hom = _safe_levene(df, args.value, args.group)
+    equal_var = bool(not hom["degenerate"] and hom["p_value"] > 0.05)
 
     aov_std = pg.anova(dv=args.value, between=args.group, data=df, detailed=True)
     aov_welch = pg.welch_anova(dv=args.value, between=args.group, data=df).iloc[0]
     kw = pg.kruskal(dv=args.value, between=args.group, data=df).iloc[0]
 
-    # Post-hoc: Games-Howell (unequal var safe) + Tukey HSD (equal var)
     ph_gh = pg.pairwise_gameshowell(dv=args.value, between=args.group, data=df)
     ph_tk = pg.pairwise_tukey(dv=args.value, between=args.group, data=df)
 
@@ -189,11 +328,23 @@ def cmd_anova(args) -> str:
     L.append("## 一、各组描述统计与前提诊断\n")
     L.append("| 组别 | $n$ | 均值 | 标准差 | 中位数 | Shapiro $p$ |")
     L.append("|---|---|---|---|---|---|")
+    grp_list = []
     for g in groups:
         arr = df.loc[df[args.group] == g, args.value].to_numpy(dtype=float)
-        sp = float(norm_p.get(g, np.nan))
-        L.append(f"| {g} | {len(arr)} | {np.mean(arr):.3f} | {np.std(arr, ddof=1):.3f} | {np.median(arr):.3f} | {_fmt_p(sp)} |")
-    L.append(f"\n- **方差齐性（Levene 检验）**：$F = {hom['statistic']:.3f}$，$p$ {_fmt_p(hom['p_value'])} → {'未拒绝齐性，可参考经典 ANOVA + Tukey HSD' if equal_var else '方差不齐，主分析采用 **Welch ANOVA + Games-Howell**'}。\n")
+        sp = float(norm_p.get(g, float("nan")))
+        sp_str = "常量组跳过" if str(g) in const_groups else _fmt_p(sp)
+        L.append(f"| {g} | {len(arr)} | {np.mean(arr):.3f} | {np.std(arr, ddof=1):.3f} | {np.median(arr):.3f} | {sp_str} |")
+        grp_list.append({
+            "name": str(g), "n": int(len(arr)), "mean": float(np.mean(arr)),
+            "sd": float(np.std(arr, ddof=1)), "median": float(np.median(arr)), "shapiro_p": sp,
+        })
+    if hom["degenerate"]:
+        L.append("\n- **方差齐性（Levene 检验）**：存在零方差常量组，已默认按方差不齐主路线汇报 **Welch ANOVA + Games-Howell**。\n")
+    else:
+        L.append(
+            f"\n- **方差齐性（Levene 检验）**：$F = {hom['statistic']:.3f}$，$p$ {_fmt_p(hom['p_value'])} → "
+            f"{'未拒绝齐性，可参考经典 ANOVA + Tukey HSD' if equal_var else '方差不齐，主分析采用 **Welch ANOVA + Games-Howell**'}。\n"
+        )
 
     std_row = aov_std.iloc[0]
     f_std, p_std, np2 = float(std_row["F"]), float(std_row["p_unc"]), float(std_row["np2"])
@@ -212,13 +363,43 @@ def cmd_anova(args) -> str:
     L.append(f"\n## 三、事后两两比较（{ph_name}）\n")
     L.append("| 对比组 A | 对比组 B | 均值差 | 标准误 | 校正后 $p$ 值 | Hedges' $g$ |")
     L.append("|---|---|---|---|---|---|")
+    posthoc_list = []
     for _, r in ph.iterrows():
         L.append(f"| {r['A']} | {r['B']} | {float(r['diff']):+.3f} | {float(r['se']):.3f} | {_fmt_p(float(r[p_col]))} | {float(r['hedges']):+.3f} |")
+        posthoc_list.append({
+            "A": str(r["A"]), "B": str(r["B"]), "diff": float(r["diff"]),
+            "se": float(r["se"]), "p_adj": float(r[p_col]), "hedges_g": float(r["hedges"]),
+        })
 
-    return "\n".join(L)
+    payload = _json_safe({
+        "command": "anova",
+        "value_col": args.value,
+        "group_col": args.group,
+        "groups": grp_list,
+        "levene": hom,
+        "welch_anova": {
+            "F": float(aov_welch["F"]), "ddof1": float(aov_welch["ddof1"]),
+            "ddof2": float(aov_welch["ddof2"]), "p_value": float(aov_welch["p_unc"]),
+            "np2": float(aov_welch["np2"]),
+        },
+        "classic_anova": {"F": f_std, "df1": df1_s, "df2": df2_s, "p_value": p_std, "np2": np2},
+        "kruskal_wallis": {"H": float(kw["H"]), "df": int(kw["ddof1"]), "p_value": float(kw["p_unc"])},
+        "posthoc_method": ph_name,
+        "posthoc": posthoc_list,
+    })
+    return "\n".join(L), payload
 
 
-def cmd_regress(args) -> str:
+def cmd_anova(args) -> str:
+    md, payload = _anova_core(args)
+    if getattr(args, "json_out", None):
+        jp = Path(args.json_out)
+        jp.parent.mkdir(parents=True, exist_ok=True)
+        jp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+    return md
+
+
+def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
     x_cols = [c.strip() for c in args.x.split(",") if c.strip()]
     df = _load(Path(args.input), args.sheet)[[args.y] + x_cols].dropna()
     y = df[args.y].astype(float)
@@ -227,7 +408,6 @@ def cmd_regress(args) -> str:
     hc3 = ols.get_robustcov_results(cov_type="HC3")
     diag = ac.check_regression_diagnostics(ols, plot=False, ordered=args.ordered)
 
-    # Standardized beta
     y_z = (y - y.mean()) / y.std(ddof=1)
     X_z = sm.add_constant((df[x_cols].astype(float) - df[x_cols].mean()) / df[x_cols].std(ddof=1))
     std_betas = sm.OLS(y_z, X_z).fit().params
@@ -250,6 +430,7 @@ def cmd_regress(args) -> str:
     L.append("|---|---|---|---|---|---|---|---|")
     hc3_se = dict(zip(ols.params.index, hc3.bse))
     hc3_p = dict(zip(ols.params.index, hc3.pvalues))
+    coef_list = []
     for name in ols.params.index:
         b = float(ols.params[name])
         se = float(ols.bse[name])
@@ -259,15 +440,46 @@ def cmd_regress(args) -> str:
         sb = "—" if name == "const" else f"{float(std_betas[name]):+.3f}"
         vf = "—" if name == "const" else f"{float(vif_map.get(name, np.nan)):.2f}"
         L.append(f"| `{name}` | {b:+.4f} | {se:.4f} | {_fmt_p(pv)} | {rse:.4f} | {_fmt_p(rpv)} | {sb} | {vf} |")
+        coef_list.append({
+            "name": str(name), "B": b, "ols_se": se, "ols_p": pv,
+            "hc3_se": rse, "hc3_p": rpv,
+            "std_beta": None if name == "const" else float(std_betas[name]),
+            "vif": None if name == "const" else float(vif_map.get(name, np.nan)),
+        })
 
     L.append("\n> 诊断画图提示：请调用 `plot-sci` 模板 3（回归诊断四联图：残差/Q-Q/Scale-Location/Cook 距离）做可视化目检。")
-    return "\n".join(L)
+    payload = _json_safe({
+        "command": "regress",
+        "y_col": args.y,
+        "x_cols": x_cols,
+        "nobs": int(ols.nobs),
+        "r_squared": float(ols.rsquared),
+        "r_squared_adj": float(ols.rsquared_adj),
+        "f_stat": float(ols.fvalue),
+        "f_pvalue": float(ols.f_pvalue),
+        "aic": float(ols.aic),
+        "max_vif": float(diag["max_vif"]),
+        "bp_lm": float(bp["statistic"]),
+        "bp_pvalue": float(bp["p_value"]),
+        "coefficients": coef_list,
+    })
+    return "\n".join(L), payload
 
 
-def cmd_power(args) -> str:
+def cmd_regress(args) -> str:
+    md, payload = _regress_core(args)
+    if getattr(args, "json_out", None):
+        jp = Path(args.json_out)
+        jp.parent.mkdir(parents=True, exist_ok=True)
+        jp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+    return md
+
+
+def _power_core(args) -> Tuple[str, Dict[str, Any]]:
     alpha = args.alpha
     pwr = args.power
     L = ["# 统计功效与样本量分析\n"]
+    payload: Dict[str, Any] = {"command": "power", "test": args.test, "alpha": alpha, "power": pwr}
     if args.test == "ttest":
         eng = TTestIndPower()
         if args.effect is not None and args.n is None:
@@ -275,10 +487,12 @@ def cmd_power(args) -> str:
             L.append(f"- **模式**：先验样本量规划（双侧独立样本 $t$ 检验，$\\alpha = {alpha}$，功效 $1-\\beta = {pwr}$）")
             L.append(f"- **目标效应量**：Cohen's $d = {args.effect}$")
             L.append(f"- **所需样本量**：每组至少 **$n = {n_per}$**，总样本 **$N = {2 * n_per}$**")
+            payload.update({"mode": "a_priori", "effect_size": args.effect, "n_per_group": n_per, "n_total": 2 * n_per})
         elif args.n is not None and args.effect is None:
             mde = float(eng.solve_power(nobs1=args.n, alpha=alpha, power=pwr, ratio=1.0, alternative="two-sided"))
             L.append(f"- **模式**：敏感性分析（给定每组 $n = {args.n}$，总 $N = {2 * args.n}$，$\\alpha = {alpha}$，功效 $1-\\beta = {pwr}$）")
             L.append(f"- **最小可检出效应量（MDE）**：Cohen's **$d = {mde:.3f}$**（低于该效应量的真实差异在本样本下把握不足）")
+            payload.update({"mode": "sensitivity", "n_per_group": args.n, "n_total": 2 * args.n, "mde": mde})
         else:
             raise SystemExit("ttest 功效分析请二选一：传 --effect 算所需样本量，或传 --n 算最小可检出效应量 MDE")
     else:
@@ -290,13 +504,24 @@ def cmd_power(args) -> str:
             L.append(f"- **模式**：先验样本量规划（{k} 组单因素 ANOVA，$\\alpha = {alpha}$，功效 $1-\\beta = {pwr}$）")
             L.append(f"- **目标效应量**：Cohen's $f = {args.effect}$")
             L.append(f"- **所需总样本量**：**$N = {n_total}$**（约每组 $n = {n_per}$）")
+            payload.update({"mode": "a_priori", "groups": k, "effect_size": args.effect, "n_total": n_total, "n_per_group": n_per})
         elif args.n is not None and args.effect is None:
             mde = float(eng.solve_power(nobs=args.n, alpha=alpha, power=pwr, k_groups=k))
             L.append(f"- **模式**：敏感性分析（{k} 组 ANOVA，总样本 $N = {args.n}$，$\\alpha = {alpha}$，功效 $1-\\beta = {pwr}$）")
             L.append(f"- **最小可检出效应量（MDE）**：Cohen's **$f = {mde:.3f}$**")
+            payload.update({"mode": "sensitivity", "groups": k, "n_total": args.n, "mde": mde})
         else:
             raise SystemExit("anova 功效分析请二选一：传 --effect 算总样本量，或传 --n（总样本量）算 MDE")
-    return "\n".join(L)
+    return "\n".join(L), _json_safe(payload)
+
+
+def cmd_power(args) -> str:
+    md, payload = _power_core(args)
+    if getattr(args, "json_out", None):
+        jp = Path(args.json_out)
+        jp.parent.mkdir(parents=True, exist_ok=True)
+        jp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+    return md
 
 
 def main() -> None:
@@ -309,6 +534,7 @@ def main() -> None:
     p2.add_argument("--group", required=True)
     p2.add_argument("--sheet", default=None)
     p2.add_argument("--out", default=None)
+    p2.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
 
     pa = sub.add_parser("anova", help="多组独立比较（Welch/One-way ANOVA + Games-Howell/Tukey + Kruskal）")
     pa.add_argument("input")
@@ -316,6 +542,7 @@ def main() -> None:
     pa.add_argument("--group", required=True)
     pa.add_argument("--sheet", default=None)
     pa.add_argument("--out", default=None)
+    pa.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
 
     pr = sub.add_parser("regress", help="多元线性回归 + HC3 稳健标准误 + BP/VIF/DW 诊断")
     pr.add_argument("input")
@@ -324,6 +551,7 @@ def main() -> None:
     pr.add_argument("--ordered", action="store_true", help="行按时间/顺序排列时启用 Durbin-Watson 诊断")
     pr.add_argument("--sheet", default=None)
     pr.add_argument("--out", default=None)
+    pr.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
 
     pp = sub.add_parser("power", help="先验样本量规划 / 敏感性 MDE 分析")
     pp.add_argument("--test", choices=("ttest", "anova"), default="ttest")
@@ -333,6 +561,7 @@ def main() -> None:
     pp.add_argument("--alpha", type=float, default=0.05)
     pp.add_argument("--power", type=float, default=0.80)
     pp.add_argument("--out", default=None)
+    pp.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
 
     args = ap.parse_args()
     fn = {"compare2": cmd_compare2, "anova": cmd_anova, "regress": cmd_regress, "power": cmd_power}[args.cmd]

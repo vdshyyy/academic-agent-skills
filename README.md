@@ -2,7 +2,7 @@
 
 一套面向 **统计学、科研实证、学术可视化、视觉终检、中文 Office 排版与数学建模竞赛** 的开源 AI Agent Skills 套件——共 **17 个活跃 Skill + 2 个静默共享库**，遵循开放 [Agent Skills](https://agentskills.io/) 标准（`SKILL.md`），兼容 **Antigravity、Claude Code、Codex、Cursor** 等主流 Agent。
 
-所有 Skill 均明确了 **相邻技能双向路由与防撞车边界**，配有 **Ubuntu + Windows 双平台 GitHub Actions CI（语法/断链/8 项核心行为单测/54 套绘图模板全量冒烟/单数据源端到端复现 Demo）** 及 **2026 国赛 B/C 双题零记忆全流程实跑样图**，强调 **离线纯 Python 可复现、确定性脚本辅助校验、独立视觉审校与跨平台 Office 渲染**（正式科研结论仍建议结合领域知识人工复核）。
+所有 Skill 均明确了 **相邻技能双向路由与防撞车边界**，配有 **Ubuntu + Windows 双平台 GitHub Actions CI（语法/断链/10 项行为与统计学解析标准答案对照单测/54 套绘图模板全量冒烟/单数据源结构化贯通复现 Demo）** 及 **2026 国赛 B/C 双题零记忆全流程实跑样图**，强调 **离线纯 Python 可复现、确定性脚本辅助校验、独立视觉审校与跨平台 Office 渲染**（正式科研结论仍建议结合领域知识人工复核）。
 
 ---
 

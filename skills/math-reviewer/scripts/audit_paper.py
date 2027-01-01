@@ -279,8 +279,19 @@ def check_frozen_numbers(text, numbers_path):
         found_str = None
         found_spans = []
         for cand in _build_numeric_candidates(val, key_hint=key):
-            pat = rf"(?<![\d.]){re.escape(cand)}(?![\d.])"
-            hits = list(re.finditer(pat, norm_text))
+            if cand.startswith(("-", "−")):
+                pat = rf"(?<![\d.])[-−]{re.escape(cand[1:])}(?![\d.])"
+                hits = list(re.finditer(pat, norm_text))
+            else:
+                pat = rf"(?<![\d.]){re.escape(cand)}(?![\d.])"
+                hits = [
+                    m for m in re.finditer(pat, norm_text)
+                    if not (
+                        m.start() > 0
+                        and norm_text[m.start() - 1] in ("-", "−")
+                        and not (m.start() >= 2 and norm_text[m.start() - 2].isdigit())
+                    )
+                ]
             if hits:
                 found_str = cand
                 found_spans = [(m.start(), m.end()) for m in hits]
@@ -519,7 +530,10 @@ def audit(path, contest="cumcm", extra_banned=None, numbers_path=None, strict_ne
                     "category": "嵌套冻结数值抽检提示",
                     "detail": f"嵌套账本命中 {len(matched_nums)}/{total_nums} ({cov_pct}%)；以下 {len(missing_nums)} 项未在正文检出（中间诊断量可忽略，若为核心指标请核对；可用 `paper_claims` 节点或 `--strict-nested` 升级为 P0）：{preview}",
                 })
-        p1_warnings.extend(unit_warns)
+        if fn_mode == "explicit":
+            p0_issues.extend(unit_warns)
+        else:
+            p1_warnings.extend(unit_warns)
 
     status = "PASS" if len(p0_issues) == 0 else "FAIL"
     return {

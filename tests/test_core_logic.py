@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Core behavioral unit tests for academic-agent-skills (run in CI and locally)."""
+"""Core behavioral & statistical-oracle unit tests for academic-agent-skills (run in CI and locally)."""
 from __future__ import annotations
 
 import importlib.util
@@ -33,35 +33,45 @@ class TestCoreSkillsLogic(unittest.TestCase):
         target = REPO_ROOT / "skills/office-ppt-tpl/scripts/render_slides.py"
         self.assertTrue(target.is_file(), f"Missing shared renderer: {target}")
 
-    def test_audit_paper_integer_zero_not_stripped(self):
-        """Regression test: integer trailing zeros (80, 100, 1200) must NEVER be stripped to 8, 1, 12."""
+    def test_audit_paper_integer_zero_and_negative_sign_guards(self):
+        """Regression test: integer trailing zeros never stripped; negative -12.5 must never match positive +12.5."""
         audit = _load_module("audit_paper", "skills/math-reviewer/scripts/audit_paper.py")
-        c80 = audit._build_numeric_candidates(80)
-        c100 = audit._build_numeric_candidates(100)
-        c1200 = audit._build_numeric_candidates(1200)
-        self.assertIn("80", c80)
-        self.assertNotIn("8", c80)
-        self.assertIn("100", c100)
-        self.assertNotIn("1", c100)
-        self.assertIn("1200", c1200)
-        self.assertNotIn("12", c1200)
-        # Decimal trailing zeros still normalize cleanly (12.50 -> 12.5)
-        c125 = audit._build_numeric_candidates(12.50)
-        self.assertIn("12.5", c125)
+        for val, bad in ((80, "8"), (100, "1"), (1200, "12")):
+            cands = audit._build_numeric_candidates(val)
+            self.assertIn(str(val), cands)
+            self.assertNotIn(bad, cands)
+        self.assertIn("12.5", audit._build_numeric_candidates(12.50))
 
-        # Paper containing wrong number '8%' must NOT match frozen value 80%
         with tempfile.TemporaryDirectory() as tmp:
-            fn = Path(tmp) / "frozen_numbers.json"
-            fn.write_text(json.dumps({"paper_claims": {"recall": {"value": 80, "unit": "%", "label": "召回率"}}}), encoding="utf-8")
-            _, matched, missing, _ = audit.check_frozen_numbers("模型召回率仅为 8%。", str(fn))
-            self.assertEqual(len(matched), 0)
-            self.assertEqual(len(missing), 1)
+            # 1. Wrong integer 8% must not match frozen 80%
+            fn80 = Path(tmp) / "fn80.json"
+            fn80.write_text(json.dumps({"paper_claims": {"recall": {"value": 80, "unit": "%", "label": "召回率"}}}), encoding="utf-8")
+            _, matched, missing, _ = audit.check_frozen_numbers("模型召回率仅为 8%。", str(fn80))
+            self.assertEqual((len(matched), len(missing)), (0, 1))
 
-    def test_audit_paper_omml_leak_and_adjacent_context_swap(self):
-        """Verify OMML raw LaTeX detection and clause-level adjacent metric swap detection."""
+            # 2. Negative -12.5 / −12.5 must NOT match frozen positive 12.5
+            fn_pos = Path(tmp) / "fn_pos.json"
+            fn_pos.write_text(json.dumps({"paper_claims": {"gain": {"value": 12.5, "unit": "%", "label": "增益"}}}), encoding="utf-8")
+            for neg_text in ("模型净增益为 -12.5%。", "模型净增益为 −12.5%。"):
+                _, m_neg, miss_neg, _ = audit.check_frozen_numbers(neg_text, str(fn_pos))
+                self.assertEqual((len(m_neg), len(miss_neg)), (0, 1), f"Negative number falsely matched +12.5 in: {neg_text}")
+
+            # 3. Numeric range '10-12.5%' (hyphen after digit, not unary minus) still matches +12.5
+            _, m_rng, miss_rng, _ = audit.check_frozen_numbers("模型增益区间为 10-12.5%。", str(fn_pos))
+            self.assertEqual((len(m_rng), len(miss_rng)), (1, 0))
+
+            # 4. Negative frozen value -12.5 matches '-12.5' or '−12.5' but NOT positive '+12.5'
+            fn_neg = Path(tmp) / "fn_neg.json"
+            fn_neg.write_text(json.dumps({"paper_claims": {"delta": {"value": -12.5, "unit": "%", "label": "变化"}}}), encoding="utf-8")
+            _, m_pos_only, miss_pos_only, _ = audit.check_frozen_numbers("模型变化为 12.5%。", str(fn_neg))
+            self.assertEqual((len(m_pos_only), len(miss_pos_only)), (0, 1))
+            _, m_unicode_neg, miss_unicode_neg, _ = audit.check_frozen_numbers("模型变化为 −12.5%。", str(fn_neg))
+            self.assertEqual((len(m_unicode_neg), len(miss_unicode_neg)), (1, 0))
+
+    def test_audit_paper_omml_leak_and_p0_blocking_on_swap_or_missing_unit(self):
+        """Verify OMML leak detection AND that adjacent metric swap / missing unit cause P0 FAIL in explicit mode."""
         audit = _load_module("audit_paper", "skills/math-reviewer/scripts/audit_paper.py")
 
-        # 1. OMML leak scanner catches raw LaTeX control sequences in <m:t>
         omml_hits, _ = audit.check_formula_leaks(
             "正文无残留。",
             [{"source": "word/document.xml", "text": r"\min_{\mathbf{s}} \frac{1}{2}"}],
@@ -69,7 +79,6 @@ class TestCoreSkillsLogic(unittest.TestCase):
         )
         self.assertGreaterEqual(len(omml_hits), 1)
 
-        # 2. Adjacent clause metric swap (NO filler text between swapped metrics!)
         with tempfile.TemporaryDirectory() as tmp:
             fn = Path(tmp) / "frozen_numbers.json"
             fn.write_text(
@@ -84,18 +93,27 @@ class TestCoreSkillsLogic(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            swapped_adjacent = "模型的准确率为 80%，召回率为 95%。"
-            mode, matched, missing, warnings = audit.check_frozen_numbers(swapped_adjacent, str(fn))
-            self.assertEqual(mode, "explicit")
-            self.assertEqual(len(missing), 0)
-            ctx_warns = [w for w in warnings if w["category"] == "数值冻结-上下文错位"]
-            self.assertEqual(len(ctx_warns), 2, f"Expected 2 adjacent context swap warnings, got: {warnings}")
+            # Adjacent swap -> must trigger P0 FAIL (not just WARN PASS!)
+            p_swap = Path(tmp) / "swap.md"
+            p_swap.write_text("摘要：模型的准确率为 80%，召回率为 95%。\nAI 使用声明：本文经本地脚本计算。", encoding="utf-8")
+            rep_swap = audit.audit(str(p_swap), contest="cumcm", numbers_path=str(fn))
+            self.assertEqual(rep_swap["status"], "FAIL", f"Swapped metrics should FAIL as P0: {rep_swap}")
+            self.assertGreaterEqual(
+                sum(1 for x in rep_swap["p0_issues"] if x["category"] == "数值冻结-上下文错位"), 2
+            )
 
-            # Correctly paired adjacent sentence must pass with 0 context warnings
-            correct_adjacent = "模型的准确率为 95%，召回率为 80%。"
-            _, _, missing_ok, warns_ok = audit.check_frozen_numbers(correct_adjacent, str(fn))
-            self.assertEqual(len(missing_ok), 0)
-            self.assertEqual([w for w in warns_ok if w["category"] == "数值冻结-上下文错位"], [])
+            # Missing unit -> must trigger P0 FAIL in explicit mode
+            p_nounit = Path(tmp) / "nounit.md"
+            p_nounit.write_text("摘要：模型的准确率为 95，召回率为 80。\nAI 使用声明：本文经本地脚本计算。", encoding="utf-8")
+            rep_nounit = audit.audit(str(p_nounit), contest="cumcm", numbers_path=str(fn))
+            self.assertEqual(rep_nounit["status"], "FAIL")
+            self.assertTrue(any(x["category"] == "数值冻结-单位缺失" for x in rep_nounit["p0_issues"]))
+
+            # Correctly paired with units -> must PASS
+            p_ok = Path(tmp) / "ok.md"
+            p_ok.write_text("摘要：模型的准确率为 95%，召回率为 80%。\nAI 使用声明：本文经本地脚本计算。", encoding="utf-8")
+            rep_ok = audit.audit(str(p_ok), contest="cumcm", numbers_path=str(fn))
+            self.assertEqual(rep_ok["status"], "PASS", f"Valid paper failed: {rep_ok['p0_issues']}")
 
     def test_stat_clean_missing_mechanism_rigor_and_downstream_advice(self):
         """Verify missing_mechanism never claims proven MCAR and downstream report triggers updated advice."""
@@ -108,14 +126,12 @@ class TestCoreSkillsLogic(unittest.TestCase):
 
         mr = _load_module("make_report", "skills/stat-clean/scripts/make_report.py")
 
-        # Case 1: Single column (no numeric covariates) -> must NOT assert MCAR
         df_single = pd.DataFrame({"x": [np.nan] * 25 + list(range(40))})
         msg_single = mr.missing_mechanism(df_single, "x")
         self.assertIsNotNone(msg_single)
-        self.assertFalse(msg_single.startswith("MCAR"), f"Should not claim MCAR: {msg_single}")
+        self.assertFalse(msg_single.startswith("MCAR"))
         self.assertIn("无法", msg_single)
 
-        # Case 2: Independent missingness -> must explicitly state cannot prove MCAR / must rule out MNAR
         rng = np.random.default_rng(42)
         n = 200
         y = rng.normal(0, 1, n)
@@ -127,18 +143,15 @@ class TestCoreSkillsLogic(unittest.TestCase):
         self.assertIn("不能证明 MCAR", msg_indep)
         self.assertIn("MNAR", msg_indep)
 
-        # Case 3: Strongly associated missingness -> reject MCAR AND trigger downstream report suggestion
         y_dep = np.concatenate([rng.normal(10, 1, 40), rng.normal(0, 1, 160)])
         df_dep = pd.DataFrame({"x": x, "y_dep": y_dep})
         msg_dep = mr.missing_mechanism(df_dep, "x")
         self.assertIsNotNone(msg_dep)
         self.assertIn("拒绝 MCAR", msg_dep)
-        self.assertIn("MNAR", msg_dep)
-        full_md = mr.build(df_dep, "dep_test")
-        self.assertIn("已拒绝 MCAR（提示 MAR 或 MNAR）", full_md)
+        self.assertIn("已拒绝 MCAR（提示 MAR 或 MNAR）", mr.build(df_dep, "dep_test"))
 
-    def test_stat_test_compare2_opposite_direction_and_cohen_d_ci(self):
-        """Regression test: opposite-direction counterexample + Cohen's d 95% CI + zero-variance guard."""
+    def test_stat_test_constant_group_full_compare2_and_opposite_direction(self):
+        """Verify full cmd_compare2 runs cleanly on constant groups (no ValueError crash) AND catches opposite direction."""
         try:
             import numpy as np
             import pandas as pd
@@ -151,27 +164,118 @@ class TestCoreSkillsLogic(unittest.TestCase):
             sys.path.insert(0, stat_scripts)
         ss = _load_module("stat_suite", "skills/stat-test/scripts/stat_suite.py")
 
-        # 1. Zero-variance distinct constant groups must NOT return d=0.0
-        d_const_diff = ss._signed_cohen_d(np.array([5.0, 5.0, 5.0, 5.0]), np.array([10.0, 10.0, 10.0, 10.0]))
-        self.assertTrue(math.isnan(d_const_diff), f"Expected NaN when sp=0 and diff!=0, got {d_const_diff}")
-        d_const_same = ss._signed_cohen_d(np.array([5.0, 5.0, 5.0]), np.array([5.0, 5.0, 5.0]))
-        self.assertEqual(d_const_same, 0.0)
-
-        # 2. Opposite direction counterexample + Cohen's d 95% CI presence
         with tempfile.TemporaryDirectory() as tmp:
-            csv_path = Path(tmp) / "skewed.csv"
+            # 1. Full end-to-end cmd_compare2 on constant groups A=[5,5,5,5] vs B=[10,10,10,10]
+            const_csv = Path(tmp) / "const.csv"
+            const_json = Path(tmp) / "const.json"
+            pd.DataFrame({"group": ["A"] * 4 + ["B"] * 4, "val": [5.0] * 4 + [10.0] * 4}).to_csv(const_csv, index=False)
+            args_c = types.SimpleNamespace(
+                input=str(const_csv), sheet=None, group="group", value="val", json_out=str(const_json)
+            )
+            rep_c = ss.cmd_compare2(args_c)
+            self.assertIn("未定义", rep_c)
+            self.assertIn("常量组", rep_c)
+            payload_c = json.loads(const_json.read_text(encoding="utf-8"))
+            self.assertTrue(payload_c["constant_degenerate"])
+            self.assertFalse(payload_c["effect_size"]["defined"])
+            self.assertIsNone(payload_c["effect_size"]["cohen_d"])
+
+            # 2. Opposite-direction counterexample + JSON consistency flags
+            skew_csv = Path(tmp) / "skewed.csv"
+            skew_json = Path(tmp) / "skewed.json"
             pd.DataFrame(
-                {
-                    "group": ["A"] * 5 + ["B"] * 5,
-                    "val": [1, 2, 3, 4, 50, 5, 6, 7, 8, 9],
-                }
-            ).to_csv(csv_path, index=False)
-            args = types.SimpleNamespace(input=str(csv_path), sheet=None, group="group", value="val")
-            report = ss.cmd_compare2(args)
-            self.assertIn("方向相反", report)
-            self.assertIn("95% CI", report)
-            self.assertNotIn("方向及显著性结论一致", report)
-            self.assertNotIn("稳健性复核方向一致", report)
+                {"group": ["A"] * 5 + ["B"] * 5, "val": [1, 2, 3, 4, 50, 5, 6, 7, 8, 9]}
+            ).to_csv(skew_csv, index=False)
+            args_s = types.SimpleNamespace(
+                input=str(skew_csv), sheet=None, group="group", value="val", json_out=str(skew_json)
+            )
+            rep_s = ss.cmd_compare2(args_s)
+            self.assertIn("方向相反", rep_s)
+            self.assertIn("95% CI", rep_s)
+            payload_s = json.loads(skew_json.read_text(encoding="utf-8"))
+            self.assertTrue(payload_s["consistency"]["opposite_direction"])
+            self.assertFalse(payload_s["consistency"]["direction_consistent"])
+
+    def test_stat_test_golden_analytical_oracles(self):
+        """Golden-value oracle verification against closed-form analytical / SciPy / Statsmodels answers."""
+        try:
+            import numpy as np
+            import pandas as pd
+            import pingouin  # noqa: F401
+            from scipy import stats
+            import statsmodels.api as sm
+        except ImportError:
+            self.skipTest("scientific stack not installed")
+
+        stat_scripts = str(REPO_ROOT / "skills/stat-test/scripts")
+        if stat_scripts not in sys.path:
+            sys.path.insert(0, stat_scripts)
+        ss = _load_module("stat_suite", "skills/stat-test/scripts/stat_suite.py")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # Oracle 1: compare2 analytical Welch t, Welch-Satterthwaite dof, Cohen's d & Hedges-Olkin 95% CI
+            x = np.array([10.0, 12.0, 14.0, 16.0, 18.0])
+            y = np.array([20.0, 24.0, 28.0, 32.0, 36.0])
+            c2_csv = Path(tmp) / "c2.csv"
+            c2_json = Path(tmp) / "c2.json"
+            pd.DataFrame({"g": ["X"] * 5 + ["Y"] * 5, "v": np.concatenate([x, y])}).to_csv(c2_csv, index=False)
+            ss.cmd_compare2(types.SimpleNamespace(input=str(c2_csv), sheet=None, group="g", value="v", json_out=str(c2_json)))
+            j2 = json.loads(c2_json.read_text(encoding="utf-8"))
+
+            vx, vy = np.var(x, ddof=1), np.var(y, ddof=1)  # 10.0 and 40.0
+            exp_t = (14.0 - 28.0) / math.sqrt(vx / 5 + vy / 5)  # -14 / sqrt(10)
+            exp_dof = (vx / 5 + vy / 5) ** 2 / ((vx / 5) ** 2 / 4 + (vy / 5) ** 2 / 4)  # 100 / 17 = 5.88235...
+            exp_d = (14.0 - 28.0) / math.sqrt((4 * vx + 4 * vy) / 8)  # -14 / 5 = -2.8
+            exp_se_d = math.sqrt((5 + 5) / 25 + exp_d ** 2 / 20)
+            z95 = float(stats.norm.ppf(0.975))
+
+            self.assertAlmostEqual(j2["welch"]["t"], exp_t, places=5)
+            self.assertAlmostEqual(j2["welch"]["dof"], exp_dof, places=5)
+            self.assertAlmostEqual(j2["effect_size"]["cohen_d"], exp_d, places=6)
+            self.assertAlmostEqual(j2["effect_size"]["cohen_d_ci95"][0], exp_d - z95 * exp_se_d, places=5)
+            self.assertAlmostEqual(j2["effect_size"]["cohen_d_ci95"][1], exp_d + z95 * exp_se_d, places=5)
+
+            # Oracle 2: anova vs scipy.stats.f_oneway & kruskal
+            g1 = np.array([10.0, 11.0, 12.0, 13.0, 14.0])
+            g2 = np.array([15.0, 16.0, 17.0, 18.0, 19.0])
+            g3 = np.array([22.0, 24.0, 26.0, 28.0, 30.0])
+            an_csv = Path(tmp) / "an.csv"
+            an_json = Path(tmp) / "an.json"
+            pd.DataFrame({"g": ["A"] * 5 + ["B"] * 5 + ["C"] * 5, "v": np.concatenate([g1, g2, g3])}).to_csv(an_csv, index=False)
+            ss.cmd_anova(types.SimpleNamespace(input=str(an_csv), sheet=None, group="g", value="v", json_out=str(an_json)))
+            ja = json.loads(an_json.read_text(encoding="utf-8"))
+            f_ref, p_ref = stats.f_oneway(g1, g2, g3)
+            h_ref, ph_ref = stats.kruskal(g1, g2, g3)
+            self.assertAlmostEqual(ja["classic_anova"]["F"], float(f_ref), places=5)
+            self.assertAlmostEqual(ja["classic_anova"]["p_value"], float(p_ref), places=6)
+            self.assertAlmostEqual(ja["kruskal_wallis"]["H"], float(h_ref), places=5)
+            self.assertAlmostEqual(ja["kruskal_wallis"]["p_value"], float(ph_ref), places=6)
+
+            # Oracle 3: regress vs statsmodels OLS + HC3
+            rng = np.random.default_rng(7)
+            x1 = np.linspace(1.0, 10.0, 30)
+            x2 = rng.normal(0.0, 1.0, 30)
+            y_reg = 3.0 + 2.5 * x1 - 1.2 * x2 + rng.normal(0.0, 0.5, 30)
+            rg_csv = Path(tmp) / "reg.csv"
+            rg_json = Path(tmp) / "reg.json"
+            pd.DataFrame({"y": y_reg, "x1": x1, "x2": x2}).to_csv(rg_csv, index=False)
+            ss.cmd_regress(types.SimpleNamespace(input=str(rg_csv), sheet=None, y="y", x="x1,x2", ordered=False, json_out=str(rg_json)))
+            jr = json.loads(rg_json.read_text(encoding="utf-8"))
+            ols_ref = sm.OLS(y_reg, sm.add_constant(np.column_stack([x1, x2]))).fit()
+            hc3_ref = ols_ref.get_robustcov_results(cov_type="HC3")
+            self.assertAlmostEqual(jr["r_squared"], float(ols_ref.rsquared), places=6)
+            self.assertAlmostEqual(jr["coefficients"][1]["B"], float(ols_ref.params[1]), places=6)
+            self.assertAlmostEqual(jr["coefficients"][1]["hc3_se"], float(hc3_ref.bse[1]), places=6)
+
+            # Oracle 4: power textbook check (two-sided t-test d=0.5, alpha=0.05, power=0.80 -> n=64 per group)
+            pw_json = Path(tmp) / "pw.json"
+            ss.cmd_power(types.SimpleNamespace(test="ttest", effect=0.5, n=None, groups=3, alpha=0.05, power=0.80, json_out=str(pw_json)))
+            jpw = json.loads(pw_json.read_text(encoding="utf-8"))
+            self.assertEqual(jpw["n_per_group"], 64)
+            pw_mde_json = Path(tmp) / "pw_mde.json"
+            ss.cmd_power(types.SimpleNamespace(test="ttest", effect=None, n=64, groups=3, alpha=0.05, power=0.80, json_out=str(pw_mde_json)))
+            jmde = json.loads(pw_mde_json.read_text(encoding="utf-8"))
+            self.assertLessEqual(jmde["mde"], 0.50)
 
     def test_plot_sci_km_logrank_labeled_asymptotic(self):
         """Regression test: chi-square log-rank test in plot-sci must not be mislabeled as Exact."""
@@ -179,6 +283,26 @@ class TestCoreSkillsLogic(unittest.TestCase):
         self.assertNotIn("Exact Two-Group Log-Rank", src)
         self.assertNotIn("Exact Mantel-Haenszel", src)
         self.assertIn("Asymptotic", src)
+
+    def test_pca_ellipse_distinguishes_data_spread_vs_mean_ci(self):
+        """Verify PCA template distinguishes normal-theory data ellipse (chi2) from Hotelling T^2 mean CI ellipse."""
+        try:
+            import matplotlib  # noqa: F401
+            from scipy import stats
+            import sklearn  # noqa: F401
+        except ImportError:
+            self.skipTest("matplotlib/scipy/sklearn not installed")
+
+        mv1 = _load_module("mv1_pca", "skills/plot-multivar/templates/mv1_pca_biplot_ellipse.py")
+        src = (REPO_ROOT / "skills/plot-multivar/templates/mv1_pca_biplot_ellipse.py").read_text(encoding="utf-8")
+        self.assertNotIn("exact 95% confidence ellipse", src.lower())
+
+        n = 45
+        s_data = mv1.ellipse_scale_factor(n, level=0.95, kind="data")
+        s_mean = mv1.ellipse_scale_factor(n, level=0.95, kind="mean")
+        self.assertAlmostEqual(s_data, math.sqrt(float(stats.chi2.ppf(0.95, df=2))), places=6)
+        self.assertAlmostEqual(s_mean, math.sqrt(2.0 * (n - 1) / (n * (n - 2)) * float(stats.f.ppf(0.95, 2, n - 2))), places=6)
+        self.assertLess(s_mean, s_data / 5.0)
 
     def test_editorial_viz_ignores_benign_font_weight_fallback(self):
         """Linux single-weight CJK fonts (e.g. WenQuanYi Zen Hei weight 500) must not trigger false missing-glyph FAIL."""

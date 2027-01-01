@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-mv1_pca_biplot_ellipse.py — PCA Biplot with 95% Confidence Ellipses, Top/Right Group Marginal Densities & Loading Vectors.
+mv1_pca_biplot_ellipse.py — PCA Biplot with Normal-Theory 95% Data Concentration Ellipses (or Hotelling T^2 Mean Ellipses), Marginal Densities & Loading Vectors.
 """
 from __future__ import annotations
 
@@ -23,14 +23,39 @@ PALETTE = "contrast_vivid"  # A 撞色鲜明
 SKIN = "white"
 
 
-def draw_confidence_ellipse(ax, x: np.ndarray, y: np.ndarray, color, n_std: float = 2.4477):
-    """Draw exact 95% confidence ellipse (chi2.ppf(0.95, 2)^0.5 = 2.4477) from sample covariance."""
+def ellipse_scale_factor(n: int, *, level: float = 0.95, kind: str = "data") -> float:
+    """Return semi-axis multiplier for bivariate normal-theory ellipses:
+      - kind='data': normal-theory data concentration ellipse, sqrt(chi2.ppf(level, df=2)).
+        Describes approximate sample spread under bivariate normality; NOT a mean CI.
+      - kind='mean': Hotelling's T^2 confidence ellipse for the 2D population mean,
+        sqrt(2 * (n - 1) / (n * (n - 2)) * F.ppf(level, dfn=2, dfd=n - 2)).
+    """
+    if kind == "data":
+        return float(np.sqrt(stats.chi2.ppf(level, df=2)))
+    if kind == "mean":
+        if n < 3:
+            raise ValueError("Hotelling T^2 mean ellipse requires at least n >= 3 observations")
+        return float(np.sqrt(2.0 * (n - 1) / (n * (n - 2)) * stats.f.ppf(level, dfn=2, dfd=n - 2)))
+    raise ValueError(f"Unknown ellipse kind '{kind}'; choose 'data' or 'mean'")
+
+
+def draw_pca_ellipse(
+    ax,
+    x: np.ndarray,
+    y: np.ndarray,
+    color,
+    *,
+    level: float = 0.95,
+    kind: str = "data",
+):
+    """Draw a 2D normal-theory data concentration ellipse ('data') or Hotelling T^2 mean CI ellipse ('mean')."""
+    scale = ellipse_scale_factor(len(x), level=level, kind=kind)
     cov = np.cov(x, y)
     eigvals, eigvecs = np.linalg.eigh(cov)
     order = eigvals.argsort()[::-1]
     eigvals, eigvecs = eigvals[order], eigvecs[:, order]
     angle = np.degrees(np.arctan2(eigvecs[1, 0], eigvecs[0, 0]))
-    width, height = 2.0 * n_std * np.sqrt(np.maximum(eigvals, 1e-9))
+    width, height = 2.0 * scale * np.sqrt(np.maximum(eigvals, 1e-9))
     ell = mpatches.Ellipse(
         xy=(float(np.mean(x)), float(np.mean(y))),
         width=width, height=height, angle=angle,
@@ -43,6 +68,10 @@ def draw_confidence_ellipse(ax, x: np.ndarray, y: np.ndarray, color, n_std: floa
     )
     ax.add_patch(ell)
     ax.add_patch(ell_edge)
+
+
+# Backward-compatible alias (defaults to normal-theory 95% data concentration ellipse)
+draw_confidence_ellipse = draw_pca_ellipse
 
 
 def build_figure(out_stem: Path) -> dict:
@@ -103,7 +132,7 @@ def build_figure(out_stem: Path) -> dict:
     for gi, glbl in enumerate(group_labels):
         m = y == gi
         col = C[gi]
-        draw_confidence_ellipse(ax_main, scores[m, 0], scores[m, 1], col)
+        draw_pca_ellipse(ax_main, scores[m, 0], scores[m, 1], col, level=0.95, kind="data")
         ax_main.scatter(
             scores[m, 0], scores[m, 1], s=26, color=col, marker=mk[gi],
             alpha=0.80, edgecolors="white", lw=0.4, zorder=4, label=f"{glbl} (n={m.sum()})",
@@ -141,7 +170,13 @@ def build_figure(out_stem: Path) -> dict:
     ax_main.set_ylim(y_lo, y_hi)
     ax_main.set_xlabel(f"主成分 PC1（方差解释率 {evr[0]:.1f}%）")
     ax_main.set_ylabel(f"主成分 PC2（方差解释率 {evr[1]:.1f}%）")
-    ax_main.legend(loc="upper left", frameon=False, fontsize=7.9)
+    ax_main.legend(
+        loc="upper left",
+        frameon=False,
+        fontsize=7.8,
+        title="虚线：95% 正态数据聚集椭圆",
+        title_fontsize=7.2,
+    )
 
     report = vc.save_pub_fig(fig, out_stem, formats=("png", "pdf"), dpi=300, ctx=ctx)
     plt.close(fig)
