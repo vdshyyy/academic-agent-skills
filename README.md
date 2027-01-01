@@ -2,14 +2,14 @@
 
 一套面向 **统计学、科研实证、学术可视化、视觉终检、中文 Office 排版与数学建模竞赛** 的开源 AI Agent Skills 套件——共 **17 个活跃 Skill + 2 个静默共享库**，遵循开放 [Agent Skills](https://agentskills.io/) 标准（`SKILL.md`），兼容 **Antigravity、Claude Code、Codex、Cursor** 等主流 Agent。
 
-所有 Skill 均明确了 **相邻技能双向路由与防撞车边界**，配有 **Ubuntu + Windows 双平台 GitHub Actions CI（语法/断链/10 项行为与统计学解析标准答案对照单测/54 套绘图模板全量冒烟/单数据源结构化贯通复现 Demo）** 及 **2026 国赛 B/C 双题零记忆全流程实跑样图**，强调 **离线纯 Python 可复现、确定性脚本辅助校验、独立视觉审校与跨平台 Office 渲染**（正式科研结论仍建议结合领域知识人工复核）。
+所有 Skill 均明确了 **相邻技能双向路由与三层规则边界（科学红线 / 工程基线 / 可覆写视觉偏好）**，配有 **Ubuntu + Windows 双平台 GitHub Actions CI（语法/断链/13 项行为与统计学解析标准答案对照单测/54 套绘图模板全量冒烟/6 阶段含原生 Word OMML `.docx` 与 `.pptx` 成品端到端复现 Demo）** 及 **2026 国赛 B/C 双题零记忆全流程实跑样图**，强调 **离线纯 Python 可复现、确定性脚本辅助校验、独立视觉审校与跨平台 Office 渲染**（正式科研结论仍建议结合领域知识人工复核）。
 
 ---
 
 ## 一、技能全家福（17 Active + 2 Silent Shared Libraries）
 
 ### 1. 视觉、科研绘图与审图全家桶（8 Skills + `viz-shared`）
-统一共享 `skills/viz-shared/viz_core.py` 配色、渐变与机械预警引擎（**默认 A 撞色鲜明 / 次选 B 杂志陶青 / 备选 NPG·Lancet·Okabe-Ito·撞色沉稳 + 4 套锁定单向渐变（严格越高/越长越深色） + `NONZERO_BAR_BASELINE`/`LARGE_AMBER_FILL`/`RAINBOW_BAR_COLORS` 机械预警**），自动视觉质检输出 300 DPI PNG + 可编辑 PDF/SVG：
+统一共享 `skills/viz-shared/viz_core.py` 配色/渐变/机械预警引擎与 **`skills/viz-shared/plot_cli.py`（8 类高频单图免改源码真数据 CLI：`raincloud` / `ranked-bar` / `tornado` / `scatter-reg` / `reg-diag` / `km` / `roc-pr` / `pca`，支持直读 `stat_result.json` 与 `--ellipse data|mean`）**，自动视觉质检输出 300 DPI PNG + 可编辑 PDF/SVG：
 
 | Skill | 定位与覆盖场景 |
 |---|---|
@@ -145,8 +145,8 @@
 
 | Skill | 定位与核心能力 |
 |---|---|
-| [`stat-clean`](skills/stat-clean/SKILL.md) | **两段式脏表体检 + 可控清洗**：只读体检（MCAR 拒绝检验筛查、IQR+Z-score 异常、`-999/9999` 哨兵值、脏数值文本、非法日期、分类大小写分裂、质量评分）→ 确认口径后生成净表 + 逐列留痕《清洗日志.md》+ 泄漏审计 |
-| [`stat-test`](skills/stat-test/SKILL.md) | **科研统计假设检验全流程**：研究设计选型、前提假设诊断（正态/方差齐/BP/DW/VIF）、参数/Welch/非参/HC3 稳健推断、必报效应量与 95% CI、统计功效分析与论文三线表汇报（基于 `pingouin` + `scipy` + `statsmodels`） |
+| [`stat-clean`](skills/stat-clean/SKILL.md) | **两段式脏表体检 + 可控清洗**：只读体检（MCAR 拒绝检验筛查、IQR+Z-score 异常、`-999/9999` 哨兵值、脏数值文本、非法日期、分类大小写分裂、质量评分）→ 保护业务语义词（如问卷“无”绝不误洗为缺失）与默认保留重复行（确认观测单位后再加 `--drop-duplicates`），产出净表 + 《清洗日志.md》+ 泄漏审计 |
+| [`stat-test`](skills/stat-test/SKILL.md) | **科研统计假设检验全流程**：研究设计选型、前提假设诊断（正态/方差齐/BP/DW/VIF）、参数/Welch/非参/HC3 稳健推断（含常量组与 `n < 2` 退化拒绝门禁）、必报效应量与 95% CI、`--json-out` 结构化交接与论文三线表汇报（基于 `pingouin` + `scipy` + `statsmodels`） |
 
 ---
 
@@ -198,13 +198,16 @@ cd skills/office-word && npm install && cd ../..
 # 4) 一键体检全部环境与渲染引擎（零外部依赖）
 python doctor.py
 
-# 5) 10 秒跑通单份数据端到端可复现 Demo（同一份脏表贯穿 stat-clean -> stat-test -> plot-editorial 0 WARN -> audit_paper.py）
-python examples/quick_demo/run_demo.py
+# 5) 跑通 6 阶段单份数据端到端可复现 Demo（stat-clean -> stat-test JSON -> plot_cli.py -> 真实 Word OMML .docx + OOXML XSD + audit_paper.py -> 真实 3 页 .pptx）
+python examples/quick_demo/run_demo.py --require-office
 
-# 6) 批量冒烟验证全部 54 套科研绘图模板（可选）
+# 6) 直接用统一真数据 CLI 画 8 类高频科研图（无需复制改模板源码）
+python skills/viz-shared/plot_cli.py raincloud --csv cleaned.csv --group group --value daily_cost_yuan --stats stat_result.json --out out/fig1 --strict-qa
+
+# 7) 批量冒烟验证全部 54 套科研绘图模板（可选）
 python tests/smoke_plot_templates.py --all
 ```
-- **开箱可复现验证**（[`examples/quick_demo/`](examples/quick_demo/README.md)）：支持 `--seed <N>` 切换随机种子验证上下游联动，与 54 套绘图模板全量冒烟一同接入 Ubuntu + Windows 双平台 GitHub Actions CI。
+- **开箱可复现验证**（[`examples/quick_demo/`](examples/quick_demo/README.md)）：支持 `--seed <N>` 切换随机种子验证 6 阶段全链路联动，与 13 项行为/统计学标准答案单测、54 套绘图模板全量冒烟一同接入 Ubuntu + Windows 双平台 GitHub Actions CI。
 - **HTML/SVG 高清渲染**（`plot-diagram`）：自动调用本机已安装的 Chrome 或 Microsoft Edge 无头模式，无需额外安装浏览器驱动。
 - **Word / PPT 跨平台转 PDF 与视觉目检**（`office-word` / `office-ppt-*`）：Windows 装有 Microsoft Office 时优先走原生 COM 引擎（100% 忠实于 Office 分页与 OMML 渲染）；macOS / Linux 或未装 Office 时自动降级至 LibreOffice (`soffice --headless`) + `pymupdf`。
 
