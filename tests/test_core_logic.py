@@ -41,6 +41,12 @@ class TestCoreSkillsLogic(unittest.TestCase):
             self.assertIn(str(val), cands)
             self.assertNotIn(bad, cands)
         self.assertIn("12.5", audit._build_numeric_candidates(12.50))
+        # Fractional precision guard: 0.3746 must NEVER degrade to '0' or '0.4', and explicit decimals=4 locks exact precision
+        c_frac = audit._build_numeric_candidates(0.3746)
+        self.assertIn("0.3746", c_frac)
+        self.assertNotIn("0", c_frac)
+        self.assertNotIn("0.4", c_frac)
+        self.assertEqual(audit._build_numeric_candidates(0.3746, decimals=4), ["0.3746"])
 
         with tempfile.TemporaryDirectory() as tmp:
             # 1. Wrong integer 8% must not match frozen 80%
@@ -107,7 +113,27 @@ class TestCoreSkillsLogic(unittest.TestCase):
             p_nounit.write_text("摘要：模型的准确率为 95，召回率为 80。\nAI 使用声明：本文经本地脚本计算。", encoding="utf-8")
             rep_nounit = audit.audit(str(p_nounit), contest="cumcm", numbers_path=str(fn))
             self.assertEqual(rep_nounit["status"], "FAIL")
-            self.assertTrue(any(x["category"] == "数值冻结-单位缺失" for x in rep_nounit["p0_issues"]))
+            self.assertTrue(any("单位" in x["category"] for x in rep_nounit["p0_issues"]))
+
+            # Swapped units across two metrics (cost 120 km, distance 35 元) -> must trigger P0 FAIL!
+            fn_unit_swap = Path(tmp) / "fn_unit_swap.json"
+            fn_unit_swap.write_text(
+                json.dumps(
+                    {
+                        "paper_claims": {
+                            "cost": {"value": 120, "unit": "元", "label": "运行成本", "context_keywords": ["运行成本"]},
+                            "dist": {"value": 35, "unit": "km", "label": "配送距离", "context_keywords": ["配送距离"]},
+                        }
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            p_uswap = Path(tmp) / "uswap.md"
+            p_uswap.write_text("摘要：运行成本为 120 km，配送距离为 35 元。\nAI 使用声明：本文经本地脚本计算。", encoding="utf-8")
+            rep_uswap = audit.audit(str(p_uswap), contest="cumcm", numbers_path=str(fn_unit_swap))
+            self.assertEqual(rep_uswap["status"], "FAIL", f"Swapped units should FAIL as P0: {rep_uswap}")
+            self.assertGreaterEqual(sum(1 for x in rep_uswap["p0_issues"] if "单位" in x["category"]), 2)
 
             # Correctly paired with units -> must PASS
             p_ok = Path(tmp) / "ok.md"
@@ -166,6 +192,7 @@ class TestCoreSkillsLogic(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             # 1. Full end-to-end cmd_compare2 on constant groups A=[5,5,5,5] vs B=[10,10,10,10]
+            # Must NOT fabricate p=0, CI=[-5,-5], or claim statistical significance!
             const_csv = Path(tmp) / "const.csv"
             const_json = Path(tmp) / "const.json"
             pd.DataFrame({"group": ["A"] * 4 + ["B"] * 4, "val": [5.0] * 4 + [10.0] * 4}).to_csv(const_csv, index=False)
@@ -174,11 +201,17 @@ class TestCoreSkillsLogic(unittest.TestCase):
             )
             rep_c = ss.cmd_compare2(args_c)
             self.assertIn("未定义", rep_c)
-            self.assertIn("常量组", rep_c)
+            self.assertIn("不可用", rep_c)
+            self.assertNotIn("存在统计学显著差异", rep_c)
             payload_c = json.loads(const_json.read_text(encoding="utf-8"))
             self.assertTrue(payload_c["constant_degenerate"])
+            self.assertFalse(payload_c["welch"]["inferable"])
+            self.assertIsNone(payload_c["welch"]["p_value"])
+            self.assertEqual(payload_c["welch"]["diff_ci95"], [None, None])
             self.assertFalse(payload_c["effect_size"]["defined"])
             self.assertIsNone(payload_c["effect_size"]["cohen_d"])
+            # Equal constants (0/0) also have undefined Cohen's d (NaN)
+            self.assertTrue(math.isnan(ss._signed_cohen_d(np.array([5.0, 5.0, 5.0]), np.array([5.0, 5.0, 5.0]))))
 
             # 2. Opposite-direction counterexample + JSON consistency flags
             skew_csv = Path(tmp) / "skewed.csv"
@@ -324,6 +357,20 @@ class TestCoreSkillsLogic(unittest.TestCase):
         )
         self.assertTrue(ev._is_glyph_issue("Glyph 20013 (\\N{CJK UNIFIED IDEOGRAPH-4E2D}) missing from font(s) DejaVu Sans."))
         self.assertTrue(ev._is_glyph_issue("findfont: Font family 'NonExistentFont' not found."))
+
+    def test_quick_demo_dynamic_headline_regimes(self):
+        """Verify quick_demo chart title dynamically reflects reduction, increase, non-sig, opposite-dir & degenerate cases."""
+        try:
+            import matplotlib  # noqa: F401
+        except ImportError:
+            self.skipTest("matplotlib not installed")
+
+        qd = _load_module("quick_demo", "examples/quick_demo/run_demo.py")
+        self.assertIn("显著降低", qd._build_chart_title({"constant_degenerate": False, "welch": {"inferable": True, "p_value": 0.001, "pct_reduction_g2_vs_g1": 15.2}, "consistency": {"opposite_direction": False}}))
+        self.assertIn("显著升高", qd._build_chart_title({"constant_degenerate": False, "welch": {"inferable": True, "p_value": 0.01, "pct_reduction_g2_vs_g1": -8.4}, "consistency": {"opposite_direction": False}}))
+        self.assertIn("未达统计学显著", qd._build_chart_title({"constant_degenerate": False, "welch": {"inferable": True, "p_value": 0.42, "pct_reduction_g2_vs_g1": 1.2}, "consistency": {"opposite_direction": False}}))
+        self.assertIn("方向相反", qd._build_chart_title({"constant_degenerate": False, "welch": {"inferable": True, "p_value": 0.02, "pct_reduction_g2_vs_g1": 12.0}, "consistency": {"opposite_direction": True}}))
+        self.assertIn("常量退化", qd._build_chart_title({"constant_degenerate": True, "welch": {"inferable": False, "p_value": None, "pct_reduction_g2_vs_g1": 50.0}, "consistency": {"opposite_direction": None}}))
 
     def test_doctor_json_output(self):
         """doctor.py --json must always emit valid structured JSON without crashing."""

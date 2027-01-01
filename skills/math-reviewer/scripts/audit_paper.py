@@ -179,22 +179,34 @@ def check_numbering(text, label_zh, label_en):
     }
 
 
-def _build_numeric_candidates(val, key_hint=""):
+def _build_numeric_candidates(val, key_hint="", decimals=None):
     candidates = set()
     if isinstance(val, (int, float)):
         fval = float(val)
         values_to_fmt = [fval]
-        if 0.0 < abs(fval) <= 1.0 and re.search(r"ratio|rate|pct|prob|share|prop|coverage|acc|auc", key_hint, re.I):
+        if decimals is None and 0.0 < abs(fval) <= 1.0 and re.search(r"ratio|rate|pct|prob|share|prop|coverage|acc|auc", key_hint, re.I):
             values_to_fmt.append(fval * 100.0)
         for v in values_to_fmt:
+            if decimals is not None:
+                candidates.add(f"{v:.{int(decimals)}f}")
+                continue
             candidates.add(str(v))
             if v.is_integer():
                 candidates.add(str(int(v)))
-            for dec in (0, 1, 2, 3, 4):
+                decs = (0, 1, 2, 3, 4)
+            elif abs(v) < 1.0:
+                frac = f"{v:.6f}".rstrip("0").split(".")
+                raw_dec = len(frac[1]) if len(frac) == 2 else 0
+                decs = (1, 2, 3, 4) if raw_dec <= 1 else (2, 3, 4)
+            else:
+                decs = (1, 2, 3, 4)
+            for dec in decs:
                 s = f"{v:.{dec}f}"
                 candidates.add(s)
                 if "." in s:
-                    candidates.add(s.rstrip("0").rstrip("."))
+                    trimmed = s.rstrip("0").rstrip(".")
+                    if trimmed and (trimmed != "0" or v == 0.0):
+                        candidates.add(trimmed)
     else:
         candidates.add(str(val).strip())
     return [c for c in sorted(candidates, key=len, reverse=True) if c]
@@ -257,6 +269,7 @@ def check_frozen_numbers(text, numbers_path):
                     "unit": (spec.get("unit") or "").strip(),
                     "label": spec.get("label") or key,
                     "context_keywords": kws,
+                    "decimals": spec.get("decimals"),
                 })
 
         if not entries and len(data) > 0:
@@ -269,16 +282,35 @@ def check_frozen_numbers(text, numbers_path):
 
     norm_text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
 
+    def _clause_window(pos_s, pos_e):
+        left_bound = max(0, pos_s - 80)
+        right_bound = min(len(norm_text), pos_e + 40)
+        left_seg = norm_text[left_bound:pos_s]
+        right_seg = norm_text[pos_e:right_bound]
+        left_breaks = [m.end() for m in re.finditer(r"[。！？；，,\n]", left_seg)]
+        c_start = left_bound + (left_breaks[-1] if left_breaks else 0)
+        right_m = re.search(r"[。！？；，,\n]", right_seg)
+        c_end = pos_e + (right_m.start() if right_m else len(right_seg))
+        return norm_text[c_start:c_end]
+
+    def _preceding_table_header(pos_s):
+        line_start = norm_text.rfind("\n", 0, pos_s)
+        if line_start <= 0:
+            return ""
+        hdr_start = max(0, line_start - 180)
+        return norm_text[hdr_start:line_start]
+
     for entry in entries:
         key = entry["key"]
         val = entry["value"]
         unit = entry.get("unit", "")
         label = entry.get("label", key)
         kws = entry.get("context_keywords") or []
+        decimals = entry.get("decimals")
 
         found_str = None
         found_spans = []
-        for cand in _build_numeric_candidates(val, key_hint=key):
+        for cand in _build_numeric_candidates(val, key_hint=key, decimals=decimals):
             if cand.startswith(("-", "−")):
                 pat = rf"(?<![\d.])[-−]{re.escape(cand[1:])}(?![\d.])"
                 hits = list(re.finditer(pat, norm_text))
@@ -300,17 +332,6 @@ def check_frozen_numbers(text, numbers_path):
         if found_str is not None:
             matched.append({"key": key, "label": label, "value": val, "matched_as": found_str})
             if kws:
-                def _clause_window(pos_s, pos_e):
-                    left_bound = max(0, pos_s - 80)
-                    right_bound = min(len(norm_text), pos_e + 40)
-                    left_seg = norm_text[left_bound:pos_s]
-                    right_seg = norm_text[pos_e:right_bound]
-                    left_breaks = [m.end() for m in re.finditer(r"[。！？；，,\n]", left_seg)]
-                    c_start = left_bound + (left_breaks[-1] if left_breaks else 0)
-                    right_m = re.search(r"[。！？；，,\n]", right_seg)
-                    c_end = pos_e + (right_m.start() if right_m else len(right_seg))
-                    return norm_text[c_start:c_end]
-
                 in_ctx = any(
                     any(kw in _clause_window(s, e) for kw in kws)
                     for s, e in found_spans
@@ -323,11 +344,16 @@ def check_frozen_numbers(text, numbers_path):
                             f"但未出现在预期关键词 {kws} 的同子句上下文内，请核对是否存在相邻指标张冠李戴"
                         ),
                     })
-            if unit and unit not in text:
-                unit_warnings.append({
-                    "category": "数值冻结-单位缺失",
-                    "detail": f"冻结指标 `{label}` ({val}{unit}) 的数值已出现，但全文未检出单位 `{unit}`，请核对单位口径是否一致",
-                })
+            if unit:
+                unit_bound = any(
+                    (unit in _clause_window(s, e)) or (unit in _preceding_table_header(s))
+                    for s, e in found_spans
+                )
+                if not unit_bound:
+                    unit_warnings.append({
+                        "category": "数值冻结-单位缺失或错配",
+                        "detail": f"冻结指标 `{label}` ({val}{unit}) 的数值 `{found_str}` 同子句及紧邻表头均未检出单位 `{unit}`，请核对是否漏写或与其他指标单位互换",
+                    })
         else:
             missing.append({"key": key, "label": label, "value": val, "unit": unit})
 

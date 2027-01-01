@@ -90,8 +90,7 @@ def _signed_cohen_d(x: np.ndarray, y: np.ndarray) -> float:
     diff = float(np.mean(x) - np.mean(y))
     if sp > 0:
         return float(diff / sp)
-    if abs(diff) <= 1e-12:
-        return 0.0
+    # Denominator sp == 0 (whether diff == 0 or diff != 0): standardized effect size is undefined
     return float("nan")
 
 
@@ -151,12 +150,12 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
     d_signed = _signed_cohen_d(x, y)
     d_lo, d_hi = _cohen_d_ci95(d_signed, len(x), len(y))
 
-    # 2. Prespecified Welch t-test (graceful on degenerate zero-variance pairs)
+    # 2. Prespecified Welch t-test (mark inference unavailable when both groups are zero-variance constants)
     if both_constant:
-        t_val = 0.0 if abs(diff) <= 1e-12 else math.copysign(float("inf"), diff)
+        t_val = float("nan")
         dof = float("nan")
-        p_val = 1.0 if abs(diff) <= 1e-12 else 0.0
-        ci = [diff, diff]
+        p_val = float("nan")
+        ci = [float("nan"), float("nan")]
         bf10 = "—"
     else:
         welch = pg.ttest(x, y, correction=True)
@@ -179,7 +178,7 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
     d_inline = (
         f"Cohen's $d = {d_signed:+.2f}$（95% CI $[{d_lo:+.2f}, {d_hi:+.2f}]$）"
         if math.isfinite(d_signed)
-        else "Cohen's $d$ 未定义（两组均为零方差常量但均值不等）"
+        else "Cohen's $d$ 未定义（合并标准差 $s_p = 0$，常量组退化）"
     )
 
     L = [f"# 两组独立比较统计分析报告（`{args.value}` 按 `{args.group}`）\n"]
@@ -222,42 +221,58 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
     L.append("## 二、主分析与稳健性检验结果\n")
     L.append("| 检验方法 | 统计量 | 自由度 | 精确 $p$ 值 | 有符号效应量（含 95% CI） | 均值差 95% CI | 贝叶斯因子 $\\text{BF}_{10}$ |")
     L.append("|---|---|---|---|---|---|---|")
-    t_cell = f"$t = {_fmt_num(t_val, '.3f', '∞（常量组分离）')}$"
+    t_cell = f"$t = {_fmt_num(t_val, '.3f', '不可用（常量组退化）')}$" if math.isfinite(t_val) else "不可用（常量组退化）"
     dof_cell = _fmt_num(dof, ".2f", "—")
+    p_cell = _fmt_p(p_val) if math.isfinite(p_val) else "不可用"
+    ci_cell = f"[{ci[0]:.3f}, {ci[1]:.3f}]" if (math.isfinite(ci[0]) and math.isfinite(ci[1])) else "不可用"
     L.append(
-        f"| **Welch 独立 t 检验（主分析）** | {t_cell} | {dof_cell} | {_fmt_p(p_val)} | {d_cell} | "
-        f"[{ci[0]:.3f}, {ci[1]:.3f}] | {bf10} |"
+        f"| **Welch 独立 t 检验（主分析）** | {t_cell} | {dof_cell} | {p_cell} | {d_cell} | "
+        f"{ci_cell} | {bf10} |"
     )
     L.append(f"| Mann-Whitney U（非参稳健对照） | $U = {u_val:.1f}$ | — | {_fmt_p(p_mwu)} | $r_{{rb}} = {rbc:+.3f}$ | — | — |")
 
-    sig_txt = "存在统计学显著差异" if (math.isfinite(p_val) and p_val < 0.05) else "未观察到统计学显著差异"
-    opposite_dir = (diff * rbc < 0) and (abs(diff) > 1e-12) and (abs(rbc) > 1e-12)
-    same_sig = (p_val < 0.05) == (p_mwu < 0.05)
-    if opposite_dir:
+    if both_constant:
+        opposite_dir = None
+        same_sig = None
         mwu_sentence = (
-            f"【注意：方向相反】非参数 Mann-Whitney $U$ 与 Welch 均值差方向相反"
-            f"（$U = {u_val:.1f}$，$p$ {_fmt_p(p_mwu)}，$r_{{rb}} = {rbc:+.2f}$），"
-            f"提示分布存在严重偏态或极端离群值主导均值，切勿仅凭均值差下结论，请结合中位数/IQR 与分布图复核。"
+            "由于两组组内方差均为 0（无抽样变异），常规参数 Welch 检验、自由度、$p$ 值、置信区间与 Cohen's $d$ 均不可用；"
+            "此处仅汇报描述性均值差，切勿据此作常规参数显著性推断（请核实测量精度或数据截断）。"
         )
-    elif same_sig:
-        mwu_sentence = (
-            f"非参数 Mann-Whitney $U$ 稳健性复核与主分析方向及显著性结论一致"
-            f"（$U = {u_val:.1f}$，$p$ {_fmt_p(p_mwu)}，$r_{{rb}} = {rbc:+.2f}$）。"
+        L.append("\n## 三、论文规范统计汇报句式（可直接参考改写）\n")
+        L.append(
+            f"> 比较「{g1}」（$n = {len(x)}$，$M = {np.mean(x):.2f}$，$SD = 0.00$）"
+            f"与「{g2}」（$n = {len(y)}$，$M = {np.mean(y):.2f}$，$SD = 0.00$）在「{args.value}」上的观测值，"
+            f"描述性均值差为 $\\Delta = {diff:+.2f}$。{mwu_sentence}"
         )
     else:
-        mwu_sentence = (
-            f"非参数 Mann-Whitney $U$ 稳健性复核与主分析方向一致，但显著性结论存在分歧"
-            f"（$U = {u_val:.1f}$，$p$ {_fmt_p(p_mwu)}，$r_{{rb}} = {rbc:+.2f}$），提示偏态或极端值影响，请谨慎解读。"
-        )
+        sig_txt = "存在统计学显著差异" if (math.isfinite(p_val) and p_val < 0.05) else "未观察到统计学显著差异"
+        opposite_dir = (diff * rbc < 0) and (abs(diff) > 1e-12) and (abs(rbc) > 1e-12)
+        same_sig = (p_val < 0.05) == (p_mwu < 0.05)
+        if opposite_dir:
+            mwu_sentence = (
+                f"【注意：方向相反】非参数 Mann-Whitney $U$ 与 Welch 均值差方向相反"
+                f"（$U = {u_val:.1f}$，$p$ {_fmt_p(p_mwu)}，$r_{{rb}} = {rbc:+.2f}$），"
+                f"提示分布存在严重偏态或极端离群值主导均值，切勿仅凭均值差下结论，请结合中位数/IQR 与分布图复核。"
+            )
+        elif same_sig:
+            mwu_sentence = (
+                f"非参数 Mann-Whitney $U$ 稳健性复核与主分析方向及显著性结论一致"
+                f"（$U = {u_val:.1f}$，$p$ {_fmt_p(p_mwu)}，$r_{{rb}} = {rbc:+.2f}$）。"
+            )
+        else:
+            mwu_sentence = (
+                f"非参数 Mann-Whitney $U$ 稳健性复核与主分析方向一致，但显著性结论存在分歧"
+                f"（$U = {u_val:.1f}$，$p$ {_fmt_p(p_mwu)}，$r_{{rb}} = {rbc:+.2f}$），提示偏态或极端值影响，请谨慎解读。"
+            )
 
-    L.append("\n## 三、论文规范统计汇报句式（可直接参考改写）\n")
-    L.append(
-        f"> 采用预指定的 Welch 独立样本 $t$ 检验比较「{g1}」（$n = {len(x)}$，$M = {np.mean(x):.2f}$，$SD = {np.std(x, ddof=1):.2f}$）"
-        f"与「{g2}」（$n = {len(y)}$，$M = {np.mean(y):.2f}$，$SD = {np.std(y, ddof=1):.2f}$）在「{args.value}」上的差异。"
-        f"结果显示，两组{sig_txt}（均值差 $\\Delta = {diff:+.2f}$，95% CI $[{ci[0]:.2f}, {ci[1]:.2f}]$，"
-        f"$t({_fmt_num(dof, '.2f', '—')}) = {_fmt_num(t_val, '.2f', '∞')}$，$p$ {_fmt_p(p_val)}，{d_inline}，$\\text{{BF}}_{{10}} = {bf10}$）。"
-        f"{mwu_sentence}"
-    )
+        L.append("\n## 三、论文规范统计汇报句式（可直接参考改写）\n")
+        L.append(
+            f"> 采用预指定的 Welch 独立样本 $t$ 检验比较「{g1}」（$n = {len(x)}$，$M = {np.mean(x):.2f}$，$SD = {np.std(x, ddof=1):.2f}$）"
+            f"与「{g2}」（$n = {len(y)}$，$M = {np.mean(y):.2f}$，$SD = {np.std(y, ddof=1):.2f}$）在「{args.value}」上的差异。"
+            f"结果显示，两组{sig_txt}（均值差 $\\Delta = {diff:+.2f}$，95% CI $[{ci[0]:.2f}, {ci[1]:.2f}]$，"
+            f"$t({dof:.2f}) = {t_val:.2f}$，$p$ {_fmt_p(p_val)}，{d_inline}，$\\text{{BF}}_{{10}} = {bf10}$）。"
+            f"{mwu_sentence}"
+        )
 
     m1 = float(np.mean(x))
     pct_reduction = ((m1 - float(np.mean(y))) / m1 * 100.0) if abs(m1) > 1e-12 else float("nan")
@@ -268,6 +283,7 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
         "groups": group_summaries,
         "levene": hom,
         "welch": {
+            "inferable": not both_constant,
             "t": t_val,
             "dof": dof,
             "p_value": p_val,
@@ -287,7 +303,7 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
             "rbc": rbc,
         },
         "consistency": {
-            "direction_consistent": not opposite_dir,
+            "direction_consistent": None if opposite_dir is None else (not opposite_dir),
             "significance_consistent": same_sig,
             "opposite_direction": opposite_dir,
             "summary_sentence": mwu_sentence,

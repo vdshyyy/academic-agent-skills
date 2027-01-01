@@ -59,6 +59,23 @@ def _format_p_plain(p: float | None) -> str:
     return "p < 0.001" if p < 0.001 else f"p = {p:.4f}"
 
 
+def _build_chart_title(stat_json: dict) -> str:
+    """Derive chart headline strictly from stat_result.json (zero hardcoded direction/significance)."""
+    welch = stat_json["welch"]
+    cons = stat_json["consistency"]
+    if stat_json.get("constant_degenerate") or not welch.get("inferable", True) or welch.get("p_value") is None:
+        return "两组存在零方差常量退化，仅展示描述性均值差"
+    if cons.get("opposite_direction"):
+        return "两组均值差与秩检验方向相反，需结合分布形态审慎解读"
+    pct = welch.get("pct_reduction_g2_vs_g1") or 0.0
+    if welch["p_value"] < 0.05:
+        if pct > 0:
+            return f"优化调度策略显著降低日均成本 {pct:.2f}%"
+        if pct < 0:
+            return f"优化调度策略显著升高日均成本 {abs(pct):.2f}%"
+    return f"两组日均成本差异未达统计学显著（变化 {pct:+.2f}%）"
+
+
 def _build_consistency_clause(stat_json: dict) -> str:
     """Derive plain-text Welch vs Mann-Whitney consistency prose strictly from stat_result.json."""
     cons = stat_json["consistency"]
@@ -157,10 +174,9 @@ def _plot_cleaned_raincloud(df_clean: pd.DataFrame, out_stem: Path, stat_json: d
     ev.style_minimal_axes(ax, theme_ctx=ctx, grid_axis="y", left_spine=True, bottom_spine=True)
 
     fig.subplots_adjust(left=0.11, right=0.95, top=0.79, bottom=0.18)
-    saving_pct = welch["pct_reduction_g2_vs_g1"]
     ev.add_editorial_header(
         fig,
-        title=f"优化调度策略显著降低日均成本 {saving_pct:.2f}%",
+        title=_build_chart_title(stat_json),
         subtitle=f"直读 stat-clean 净表与 stat-test 结构化 JSON（seed={seed}，已清除哨兵 -999、空白分裂与重复行）",
         theme_ctx=ctx,
     )

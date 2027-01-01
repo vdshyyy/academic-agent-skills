@@ -34,19 +34,21 @@ license: MIT (adapted from K-Dense-AI/scientific-agent-skills for local Python 3
 
 设技能根目录 `$ST = "<SKILLS_DIR>\stat-test"`：
 
-### 1. 一键全流程 CLI：`scripts/stat_suite.py`（自动假设诊断 + 检验 + 效应量 + Markdown 三线表与论文句式）
+### 1. 一键全流程 CLI：`scripts/stat_suite.py`（自动假设诊断 + 检验 + 效应量 + Markdown 三线表 + `--json-out` 结构化交接）
+> **跨模块交接铁律**：凡是下游还要画图（`plot-editorial` / `plot-sci`）或写入论文冻结账本（`results/frozen_numbers.json`），**务必加 `--json-out <path>`** 导出严格结构化 JSON，下游直接读取该 JSON，严禁手抄或从 Markdown 正则反抠数值、严禁重复计算。
+
 ```powershell
-# 两组独立比较（自动跑正态/方差诊断 + Welch t + 有符号 Cohen's d + 95% CI + Mann-Whitney 稳健对照 + BF10）
-python "$ST\scripts\stat_suite.py" compare2 data.csv --value 得分 --group 组别
+# 两组独立比较（自动跑正态/方差诊断 + Welch t + 有符号 Cohen's d 及其 95% CI + Mann-Whitney 稳健对照 + BF10）
+python "$ST\scripts\stat_suite.py" compare2 data.csv --value 得分 --group 组别 --out results/stat_report.md --json-out results/stat_result.json
 
 # 多组独立比较（自动跑方差齐性 + Welch ANOVA + Games-Howell 事后检验 + 偏 η² + Kruskal-Wallis 对照）
-python "$ST\scripts\stat_suite.py" anova data.csv --value 得分 --group 方案
+python "$ST\scripts\stat_suite.py" anova data.csv --value 得分 --group 方案 --out results/anova_report.md --json-out results/anova_result.json
 
 # 多元线性回归与完整诊断（OLS + HC3 稳健标准误对照 + Koenker BP 异方差 + VIF 表 + 可选 --ordered 跑 DW）
-python "$ST\scripts\stat_suite.py" regress data.csv --y 综合得分 --x 年龄,月收入,转化率
+python "$ST\scripts\stat_suite.py" regress data.csv --y 综合得分 --x 年龄,月收入,转化率 --out results/reg_report.md --json-out results/reg_result.json
 
 # 先验样本量与敏感性功效分析（t 检验 / ANOVA）
-python "$ST\scripts\stat_suite.py" power --test ttest --effect 0.5 --power 0.8
+python "$ST\scripts\stat_suite.py" power --test ttest --effect 0.5 --power 0.8 --json-out results/power_result.json
 python "$ST\scripts\stat_suite.py" power --test ttest --n 50 --power 0.8   # 已知每组 n=50，反推最小可检出效应量 MDE
 ```
 
