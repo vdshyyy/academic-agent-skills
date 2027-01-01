@@ -41,10 +41,19 @@ license: MIT (adapted from K-Dense-AI/scientific-agent-skills for Python 3.10+ &
 # 两组独立比较（自动跑正态/方差诊断 + Welch t + 有符号 Cohen's d 及其 95% CI + Mann-Whitney 稳健对照 + BF10）
 python "$ST\scripts\stat_suite.py" compare2 data.csv --value 得分 --group 组别 --out results/stat_report.md --json-out results/stat_result.json
 
-# 多组独立比较（自动跑方差齐性 + Welch ANOVA + Games-Howell 事后检验 + 偏 η² + Kruskal-Wallis 对照）
+# 配对样本前后测比较（差值正态诊断 + 配对 t 全精度 95% CI + 有符号 Cohen's dz + Wilcoxon 稳健对照，支持直连 plot_cli.py dumbbell）
+python "$ST\scripts\stat_suite.py" paired data.csv --pre 前测 --post 后测 --out results/paired_report.md --json-out results/paired_result.json
+
+# 多组独立比较（自动跑方差齐性 + Welch ANOVA + Games-Howell/Tukey 同时 95% CI + 偏 η² + Kruskal-Wallis 对照）
 python "$ST\scripts\stat_suite.py" anova data.csv --value 得分 --group 方案 --out results/anova_report.md --json-out results/anova_result.json
 
-# 多元线性回归与完整诊断（OLS + HC3 稳健标准误对照 + Koenker BP 异方差 + VIF 表 + 可选 --ordered 跑 DW）
+# 双变量相关分析（Pearson r + Fisher z 95% CI + Spearman ρ 稳健对照 + 常量/小样本守卫）
+python "$ST\scripts\stat_suite.py" corr data.csv --x 投入 --y 产出 --out results/corr_report.md --json-out results/corr_result.json
+
+# 分类变量列联表独立性检验（Pearson χ² + 期望频数预警 + 2×2 Fisher 精确检验 + Cramér's V & OR 95% CI）
+python "$ST\scripts\stat_suite.py" crosstab data.csv --row 干预组 --col 是否有效 --out results/crosstab_report.md --json-out results/crosstab_result.json
+
+# 多元线性回归与完整诊断（OLS + HC3 稳健标准误对照 + Koenker BP 异方差 + VIF 表 + 可选 --ordered 跑 DW，支持直连 plot_cli.py forest）
 python "$ST\scripts\stat_suite.py" regress data.csv --y 综合得分 --x 年龄,月收入,转化率 --out results/reg_report.md --json-out results/reg_result.json
 
 # 先验样本量与敏感性功效分析（t 检验 / ANOVA）

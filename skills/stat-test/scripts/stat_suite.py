@@ -6,7 +6,10 @@ stat_suite.py — 端到端统计推断、假设诊断、效应量与论文级�
 
 子命令:
   compare2 : 两组独立比较（前提诊断 + 预指定 Welch t + 有符号 Cohen's d & 95% CI + Mann-Whitney 对照 + BF10）
-  anova    : 多组独立比较（Levene + One-way/Welch ANOVA + Games-Howell/Tukey 事后检验 + 偏 η² + Kruskal-Wallis）
+  paired   : 配对样本前后测比较（差值正态诊断 + 配对 t & 全精度 95% CI + 有符号 Cohen's dz + Wilcoxon 稳健对照）
+  anova    : 多组独立比较（Levene + One-way/Welch ANOVA + Games-Howell/Tukey 同时 95% CI + 偏 η² + Kruskal-Wallis）
+  corr     : 双变量相关分析（Pearson r + Fisher z 95% CI + Spearman ρ 稳健对照 + 常量/小样本退化守卫）
+  crosstab : 分类变量列联表检验（Pearson χ² + 期望频数检查 + 2×2 Fisher 精确检验 + Cramér's V & OR 95% CI）
   regress  : 多元线性回归（OLS + HC3 稳健标准误对照 + Koenker BP 异方差 + VIF + 可选 --ordered DW）
   power    : 先验样本量计算或已知样本量反推最小可检出效应量（敏感性分析 MDE）
 
@@ -667,6 +670,288 @@ def _power_core(args) -> Tuple[str, Dict[str, Any]]:
     return "\n".join(L), _json_safe(payload)
 
 
+def _compute_paired_data_fingerprint(pre: np.ndarray, post: np.ndarray, pre_col: str, post_col: str) -> Dict[str, Any]:
+    """Compute a deterministic content fingerprint over (pre, post) pairs for paired/dumbbell handoff."""
+    pairs = sorted((f"{float(a):.12g}", f"{float(b):.12g}") for a, b in zip(pre.tolist(), post.tolist()))
+    h = hashlib.sha256()
+    h.update(f"{pre_col}\0{post_col}\0{len(pairs)}\n".encode("utf-8"))
+    for a, b in pairs:
+        h.update(f"{a}\t{b}\n".encode("utf-8"))
+    return {
+        "schema": "paired_cols_sha256_v1",
+        "pre_col": str(pre_col),
+        "post_col": str(post_col),
+        "n": len(pairs),
+        "sha256": h.hexdigest(),
+    }
+
+
+def _paired_core(args) -> Tuple[str, Dict[str, Any]]:
+    df = _load(Path(args.input), args.sheet)[[args.pre, args.post]].dropna()
+    pre = pd.to_numeric(df[args.pre], errors="coerce")
+    post = pd.to_numeric(df[args.post], errors="coerce")
+    valid = pre.notna() & post.notna()
+    x_pre = pre[valid].to_numpy(dtype=float)
+    x_post = post[valid].to_numpy(dtype=float)
+    n = int(len(x_pre))
+    diff = x_post - x_pre
+
+    m_pre = float(np.mean(x_pre)) if n > 0 else float("nan")
+    m_post = float(np.mean(x_post)) if n > 0 else float("nan")
+    sd_pre = float(np.std(x_pre, ddof=1)) if n >= 2 else float("nan")
+    sd_post = float(np.std(x_post, ddof=1)) if n >= 2 else float("nan")
+    m_diff = float(np.mean(diff)) if n > 0 else float("nan")
+    sd_diff = float(np.std(diff, ddof=1)) if n >= 2 else float("nan")
+
+    insufficient_n = n < 2
+    zero_var_diff = (not insufficient_n) and (sd_diff == 0.0)
+    non_inferable = insufficient_n or zero_var_diff
+
+    shapiro_p = float("nan")
+    if 3 <= n <= 5000 and not zero_var_diff:
+        shapiro_p = float(stats.shapiro(diff).pvalue)
+
+    if non_inferable:
+        t_val, dof, p_val = float("nan"), float("nan"), float("nan")
+        ci = [float("nan"), float("nan")]
+        dz, dz_lo, dz_hi = float("nan"), float("nan"), float("nan")
+    else:
+        dof = float(n - 1)
+        se = sd_diff / math.sqrt(n)
+        t_val = m_diff / se
+        p_val = float(2.0 * stats.t.sf(abs(t_val), df=dof))
+        t_crit = float(stats.t.ppf(0.975, df=dof))
+        ci = [m_diff - t_crit * se, m_diff + t_crit * se]
+        dz = m_diff / sd_diff
+        se_dz = math.sqrt(1.0 / n + (dz ** 2) / (2.0 * n))
+        dz_lo, dz_hi = dz - 1.96 * se_dz, dz + 1.96 * se_dz
+
+    # Wilcoxon signed-rank robustness check
+    nonzero_diff = diff[diff != 0.0]
+    w_inferable = len(nonzero_diff) >= 1 and n >= 2
+    if w_inferable:
+        w_res = stats.wilcoxon(diff, zero_method="wilcox")
+        w_stat, p_w = float(w_res.statistic), float(w_res.pvalue)
+    else:
+        w_stat, p_w = float("nan"), float("nan")
+
+    L = [f"# 配对样本前后测比较统计分析报告（`{args.post}` − `{args.pre}`，$n = {n}$）\n"]
+    L.append("## 一、配对描述统计与差值正态诊断\n")
+    L.append("| 指标 | $n$ | 均值 | 标准差 | 中位数 | Shapiro $p$ |")
+    L.append("|---|---|---|---|---|---|")
+    L.append(f"| 前测 `{args.pre}` | {n} | {_fmt_adaptive(m_pre, 3)} | {_fmt_adaptive(sd_pre, 3)} | {_fmt_adaptive(float(np.median(x_pre)) if n else float('nan'), 3)} | — |")
+    L.append(f"| 后测 `{args.post}` | {n} | {_fmt_adaptive(m_post, 3)} | {_fmt_adaptive(sd_post, 3)} | {_fmt_adaptive(float(np.median(x_post)) if n else float('nan'), 3)} | — |")
+    sp_txt = "样本不足/常量跳过" if not math.isfinite(shapiro_p) else _fmt_p(shapiro_p)
+    L.append(f"| 差值（后 − 前） | {n} | {_fmt_adaptive(m_diff, 3, signed=True)} | {_fmt_adaptive(sd_diff, 3)} | {_fmt_adaptive(float(np.median(diff)) if n else float('nan'), 3, signed=True)} | {sp_txt} |")
+
+    L.append("\n## 二、配对假设检验结果\n")
+    L.append("| 检验方法 | 统计量 | 自由度 | 精确 $p$ 值 | 均值差 95% CI | 有符号效应量 $d_z$（95% CI） |")
+    L.append("|---|---|---|---|---|---|")
+    if non_inferable:
+        reason = "样本量 n < 2" if insufficient_n else "全部配对差值恒定（方差为 0）"
+        L.append(f"| **配对 $t$ 检验（主分析）** | 不可用（{reason}） | — | 不可用 | — | 未定义 |")
+    else:
+        L.append(
+            f"| **配对 $t$ 检验（主分析）** | $t = {t_val:.3f}$ | {dof:.0f} | {_fmt_p(p_val)} | "
+            f"[{_fmt_adaptive(ci[0], 3, signed=True)}, {_fmt_adaptive(ci[1], 3, signed=True)}] | "
+            f"$d_z = {dz:+.3f}$ ([{dz_lo:+.3f}, {dz_hi:+.3f}]) |"
+        )
+    if w_inferable:
+        L.append(f"| Wilcoxon 符号秩（非参稳健对照） | $W = {w_stat:.1f}$ | — | {_fmt_p(p_w)} | — | — |")
+    else:
+        L.append("| Wilcoxon 符号秩（非参稳健对照） | 不可用（无非零差值或样本不足） | — | 不可用 | — | — |")
+
+    payload = _json_safe({
+        "command": "paired",
+        "pre_col": args.pre,
+        "post_col": args.post,
+        "n": n,
+        "data_signature": _compute_paired_data_fingerprint(x_pre, x_post, args.pre, args.post),
+        "summary": {
+            "pre_mean": m_pre, "pre_sd": sd_pre,
+            "post_mean": m_post, "post_sd": sd_post,
+            "mean_diff": m_diff, "sd_diff": sd_diff,
+            "shapiro_diff_p": shapiro_p,
+        },
+        "paired_t": {
+            "inferable": not non_inferable,
+            "t": t_val, "dof": dof, "p_value": p_val,
+            "mean_diff": m_diff, "diff_ci95": ci,
+        },
+        "effect_size": {
+            "cohen_dz": dz, "cohen_dz_ci95": [dz_lo, dz_hi],
+            "defined": math.isfinite(dz),
+        },
+        "wilcoxon": {
+            "inferable": w_inferable,
+            "W": w_stat, "p_value": p_w,
+        },
+        "constant_diff": zero_var_diff,
+        "insufficient_sample": insufficient_n,
+    })
+    return "\n".join(L), payload
+
+
+def cmd_paired(args) -> str:
+    md, payload = _paired_core(args)
+    if getattr(args, "json_out", None):
+        jp = Path(args.json_out)
+        jp.parent.mkdir(parents=True, exist_ok=True)
+        jp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+    return md
+
+
+def _corr_core(args) -> Tuple[str, Dict[str, Any]]:
+    df = _load(Path(args.input), args.sheet)[[args.x, args.y]].dropna()
+    sx = pd.to_numeric(df[args.x], errors="coerce")
+    sy = pd.to_numeric(df[args.y], errors="coerce")
+    valid = sx.notna() & sy.notna()
+    xv = sx[valid].to_numpy(dtype=float)
+    yv = sy[valid].to_numpy(dtype=float)
+    n = int(len(xv))
+
+    insufficient_n = n < 3
+    constant_var = (not insufficient_n) and (float(np.ptp(xv)) == 0.0 or float(np.ptp(yv)) == 0.0)
+    non_inferable = insufficient_n or constant_var
+
+    if non_inferable:
+        r_p, p_p, ci_p = float("nan"), float("nan"), [float("nan"), float("nan")]
+        rho_s, p_s = float("nan"), float("nan")
+    else:
+        r_res = stats.pearsonr(xv, yv)
+        r_p, p_p = float(r_res.statistic), float(r_res.pvalue)
+        if abs(r_p) >= 1.0 - 1e-12:
+            ci_p = [r_p, r_p]
+        elif n >= 4:
+            z_r = math.atanh(r_p)
+            se_z = 1.0 / math.sqrt(n - 3.0)
+            ci_p = [math.tanh(z_r - 1.96 * se_z), math.tanh(z_r + 1.96 * se_z)]
+        else:
+            ci_p = [float("nan"), float("nan")]
+        s_res = stats.spearmanr(xv, yv)
+        rho_s, p_s = float(s_res.statistic), float(s_res.pvalue)
+
+    L = [f"# 双变量相关分析报告（`{args.x}` × `{args.y}`，$n = {n}$）\n"]
+    L.append("| 相关方法 | 相关系数 | 精确 $p$ 值 | 95% 置信区间 | 说明 |")
+    L.append("|---|---|---|---|---|")
+    if non_inferable:
+        reason = "有效样本量 n < 3" if insufficient_n else "至少一列为常量（方差为 0）"
+        L.append(f"| **Pearson 积矩相关** | 不可用（{reason}） | 不可用 | — | 无法计算相关系数 |")
+        L.append(f"| Spearman 秩相关 | 不可用（{reason}） | 不可用 | — | 无法计算秩相关 |")
+    else:
+        ci_txt = f"[{ci_p[0]:+.3f}, {ci_p[1]:+.3f}]" if (math.isfinite(ci_p[0]) and math.isfinite(ci_p[1])) else "不可估(n=3)"
+        L.append(f"| **Pearson 积矩相关** | $r = {r_p:+.4f}$ | {_fmt_p(p_p)} | {ci_txt} | Fisher $z$ 置信区间 |")
+        L.append(f"| Spearman 秩相关（稳健对照） | $\\rho = {rho_s:+.4f}$ | {_fmt_p(p_s)} | — | 单调关联稳健复核 |")
+
+    payload = _json_safe({
+        "command": "corr",
+        "x_col": args.x,
+        "y_col": args.y,
+        "n": n,
+        "inferable": not non_inferable,
+        "insufficient_sample": insufficient_n,
+        "constant_variable": constant_var,
+        "pearson": {"r": r_p, "p_value": p_p, "ci95": ci_p},
+        "spearman": {"rho": rho_s, "p_value": p_s},
+    })
+    return "\n".join(L), payload
+
+
+def cmd_corr(args) -> str:
+    md, payload = _corr_core(args)
+    if getattr(args, "json_out", None):
+        jp = Path(args.json_out)
+        jp.parent.mkdir(parents=True, exist_ok=True)
+        jp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+    return md
+
+
+def _crosstab_core(args) -> Tuple[str, Dict[str, Any]]:
+    df = _load(Path(args.input), args.sheet)[[args.row, args.col]].dropna()
+    ct = pd.crosstab(df[args.row].astype(str), df[args.col].astype(str))
+    obs = ct.to_numpy(dtype=float)
+    n_total = int(obs.sum())
+    r_cnt, c_cnt = ct.shape
+    degenerate = r_cnt < 2 or c_cnt < 2 or n_total == 0
+
+    if degenerate:
+        chi2_v, p_chi2, dof = float("nan"), float("nan"), 0
+        cramers_v = float("nan")
+        pct_low_exp = float("nan")
+        fisher_info = None
+    else:
+        chi2_v, p_chi2, dof, expected = stats.chi2_contingency(obs, correction=False)
+        chi2_v, p_chi2, dof = float(chi2_v), float(p_chi2), int(dof)
+        min_dim = min(r_cnt, c_cnt) - 1
+        cramers_v = math.sqrt(chi2_v / (n_total * min_dim)) if (n_total * min_dim > 0) else float("nan")
+        pct_low_exp = float(np.mean(expected < 5.0) * 100.0)
+        fisher_info = None
+        if r_cnt == 2 and c_cnt == 2:
+            or_f, p_f = stats.fisher_exact(obs)
+            a, b, c, d = obs[0, 0], obs[0, 1], obs[1, 0], obs[1, 1]
+            haldane = bool(min(a, b, c, d) == 0)
+            a1, b1, c1, d1 = (a + 0.5, b + 0.5, c + 0.5, d + 0.5) if haldane else (a, b, c, d)
+            or_woolf = (a1 * d1) / (b1 * c1)
+            se_log_or = math.sqrt(1.0 / a1 + 1.0 / b1 + 1.0 / c1 + 1.0 / d1)
+            or_ci = [math.exp(math.log(or_woolf) - 1.96 * se_log_or), math.exp(math.log(or_woolf) + 1.96 * se_log_or)]
+            fisher_info = {
+                "odds_ratio_exact": float(or_f),
+                "p_value": float(p_f),
+                "odds_ratio_woolf": float(or_woolf),
+                "or_ci95": or_ci,
+                "haldane_correction": haldane,
+            }
+
+    L = [f"# 列联表独立性检验报告（`{args.row}` × `{args.col}`，$N = {n_total}$，维度 {r_cnt}×{c_cnt}）\n"]
+    if degenerate:
+        L.append("> ⚠️ 退化列联表（行数或列数 < 2，或有效样本量为 0），无法执行卡方或 Fisher 精确检验。\n")
+    else:
+        L.append("## 一、观测频数表\n")
+        cols = [str(c) for c in ct.columns]
+        L.append("| " + args.row + " \\ " + args.col + " | " + " | ".join(cols) + " | 合计 |")
+        L.append("|" + "---|" * (len(cols) + 2))
+        for rname, row_vals in ct.iterrows():
+            vals = [str(int(v)) for v in row_vals.tolist()]
+            L.append(f"| {rname} | " + " | ".join(vals) + f" | {int(row_vals.sum())} |")
+        L.append("\n## 二、独立性检验与效应量\n")
+        L.append("| 检验方法 | 统计量 | 自由度 | 精确 $p$ 值 | 效应量 |")
+        L.append("|---|---|---|---|---|")
+        L.append(f"| Pearson $\\chi^2$ 检验 | $\\chi^2 = {chi2_v:.3f}$ | {dof} | {_fmt_p(p_chi2)} | Cramér's $V = {cramers_v:.3f}$ |")
+        if fisher_info is not None:
+            lo_or, hi_or = fisher_info["or_ci95"]
+            L.append(
+                f"| **Fisher 精确检验（2×2）** | OR = {fisher_info['odds_ratio_exact']:.3f} | — | "
+                f"{_fmt_p(fisher_info['p_value'])} | OR 95% CI [{lo_or:.3f}, {hi_or:.3f}] |"
+            )
+        exp_warn = (
+            f"期望频数 < 5 的单元格占 {pct_low_exp:.1f}%（{'建议以 Fisher 精确检验为主' if (pct_low_exp > 20.0 or (r_cnt == 2 and c_cnt == 2 and pct_low_exp > 0)) else '满足大样本卡方近似条件'}）。"
+        )
+        L.append(f"\n- **期望频数诊断**：{exp_warn}")
+
+    payload = _json_safe({
+        "command": "crosstab",
+        "row_col": args.row,
+        "col_col": args.col,
+        "n_total": n_total,
+        "shape": [r_cnt, c_cnt],
+        "inferable": not degenerate,
+        "counts": {str(r): {str(c): int(ct.loc[r, c]) for c in ct.columns} for r in ct.index},
+        "chi2": {"statistic": chi2_v, "dof": dof, "p_value": p_chi2, "pct_low_expected": pct_low_exp},
+        "effect_size": {"cramers_v": cramers_v},
+        "fisher_2x2": fisher_info,
+    })
+    return "\n".join(L), payload
+
+
+def cmd_crosstab(args) -> str:
+    md, payload = _crosstab_core(args)
+    if getattr(args, "json_out", None):
+        jp = Path(args.json_out)
+        jp.parent.mkdir(parents=True, exist_ok=True)
+        jp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+    return md
+
+
 def cmd_power(args) -> str:
     md, payload = _power_core(args)
     if getattr(args, "json_out", None):
@@ -688,6 +973,14 @@ def main() -> None:
     p2.add_argument("--out", default=None)
     p2.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
 
+    ppair = sub.add_parser("paired", help="配对样本前后测比较（配对 t + 全精度 95% CI + Cohen's dz + Wilcoxon）")
+    ppair.add_argument("input")
+    ppair.add_argument("--pre", required=True, help="前测列名")
+    ppair.add_argument("--post", required=True, help="后测列名")
+    ppair.add_argument("--sheet", default=None)
+    ppair.add_argument("--out", default=None)
+    ppair.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
+
     pa = sub.add_parser("anova", help="多组独立比较（Welch/One-way ANOVA + Games-Howell/Tukey + Kruskal）")
     pa.add_argument("input")
     pa.add_argument("--value", required=True)
@@ -695,6 +988,22 @@ def main() -> None:
     pa.add_argument("--sheet", default=None)
     pa.add_argument("--out", default=None)
     pa.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
+
+    pc = sub.add_parser("corr", help="双变量相关分析（Pearson r + Fisher z 95% CI + Spearman ρ）")
+    pc.add_argument("input")
+    pc.add_argument("--x", required=True)
+    pc.add_argument("--y", required=True)
+    pc.add_argument("--sheet", default=None)
+    pc.add_argument("--out", default=None)
+    pc.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
+
+    px = sub.add_parser("crosstab", help="分类变量列联表独立性检验（Pearson χ² + 2×2 Fisher 精确 + Cramér's V & OR）")
+    px.add_argument("input")
+    px.add_argument("--row", required=True)
+    px.add_argument("--col", required=True)
+    px.add_argument("--sheet", default=None)
+    px.add_argument("--out", default=None)
+    px.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
 
     pr = sub.add_parser("regress", help="多元线性回归 + HC3 稳健标准误 + BP/VIF/DW 诊断")
     pr.add_argument("input")
@@ -716,7 +1025,15 @@ def main() -> None:
     pp.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
 
     args = ap.parse_args()
-    fn = {"compare2": cmd_compare2, "anova": cmd_anova, "regress": cmd_regress, "power": cmd_power}[args.cmd]
+    fn = {
+        "compare2": cmd_compare2,
+        "paired": cmd_paired,
+        "anova": cmd_anova,
+        "corr": cmd_corr,
+        "crosstab": cmd_crosstab,
+        "regress": cmd_regress,
+        "power": cmd_power,
+    }[args.cmd]
     md = fn(args)
     print(md)
     if getattr(args, "out", None):

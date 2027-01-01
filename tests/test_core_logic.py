@@ -750,6 +750,81 @@ class TestCoreSkillsLogic(unittest.TestCase):
         self.assertIn("x<sub>t</sub>", rendered)
         self.assertIn("y<sub>1:T</sub>", rendered)
 
+    def test_stat_suite_paired_corr_crosstab_oracles_and_degenerates(self):
+        """Oracle + degenerate verification for M1 subcommands: paired, corr, crosstab."""
+        try:
+            import math
+            import types
+            import numpy as np
+            import pandas as pd
+            from scipy import stats
+        except ImportError:
+            self.skipTest("statistical stack not installed")
+
+        ss = _load_module("stat_suite_m1", "skills/stat-test/scripts/stat_suite.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+
+            # 1. paired oracle + constant-diff degenerate
+            p_pair = td / "paired.csv"
+            pre = np.array([10.0, 12.0, 14.0, 16.0, 18.0, 20.0])
+            post = np.array([12.5, 15.0, 15.5, 19.0, 20.5, 23.5])
+            pd.DataFrame({"pre": pre, "post": post}).to_csv(p_pair, index=False)
+            _, pay_p = ss._paired_core(types.SimpleNamespace(input=str(p_pair), sheet=None, pre="pre", post="post"))
+            t_ref, p_ref = stats.ttest_rel(post, pre)
+            self.assertTrue(pay_p["paired_t"]["inferable"])
+            self.assertAlmostEqual(pay_p["paired_t"]["t"], float(t_ref), places=6)
+            self.assertAlmostEqual(pay_p["paired_t"]["p_value"], float(p_ref), places=6)
+            self.assertEqual(pay_p["data_signature"]["schema"], "paired_cols_sha256_v1")
+
+            p_pair_c = td / "paired_const.csv"
+            pd.DataFrame({"pre": [1.0, 2.0, 3.0], "post": [1.0, 2.0, 3.0]}).to_csv(p_pair_c, index=False)
+            _, pay_pc = ss._paired_core(types.SimpleNamespace(input=str(p_pair_c), sheet=None, pre="pre", post="post"))
+            self.assertFalse(pay_pc["paired_t"]["inferable"])
+            self.assertFalse(pay_pc["wilcoxon"]["inferable"])
+
+            # 2. corr oracle (Pearson + Fisher z CI + Spearman) + constant-col degenerate
+            p_corr = td / "corr.csv"
+            xv = np.array([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])
+            yv = np.array([2.1, 3.9, 6.2, 7.8, 10.5, 11.9, 14.2, 16.0])
+            pd.DataFrame({"x": xv, "y": yv}).to_csv(p_corr, index=False)
+            _, pay_r = ss._corr_core(types.SimpleNamespace(input=str(p_corr), sheet=None, x="x", y="y"))
+            r_ref = stats.pearsonr(xv, yv)
+            self.assertTrue(pay_r["inferable"])
+            self.assertAlmostEqual(pay_r["pearson"]["r"], float(r_ref.statistic), places=6)
+            z = math.atanh(float(r_ref.statistic))
+            se_z = 1.0 / math.sqrt(len(xv) - 3)
+            self.assertAlmostEqual(pay_r["pearson"]["ci95"][0], math.tanh(z - 1.96 * se_z), places=6)
+
+            p_corr_c = td / "corr_const.csv"
+            pd.DataFrame({"x": [5.0, 5.0, 5.0, 5.0], "y": [1.0, 2.0, 3.0, 4.0]}).to_csv(p_corr_c, index=False)
+            _, pay_rc = ss._corr_core(types.SimpleNamespace(input=str(p_corr_c), sheet=None, x="x", y="y"))
+            self.assertFalse(pay_rc["inferable"])
+
+            # 3. crosstab 2x2 oracle (chi2 + Fisher exact + Cramér's V + OR CI) + degenerate 1x2
+            p_ct = td / "ct.csv"
+            rows = (
+                [("Treat", "Success")] * 18
+                + [("Treat", "Fail")] * 6
+                + [("Ctrl", "Success")] * 7
+                + [("Ctrl", "Fail")] * 17
+            )
+            pd.DataFrame(rows, columns=["arm", "outcome"]).to_csv(p_ct, index=False)
+            _, pay_x = ss._crosstab_core(types.SimpleNamespace(input=str(p_ct), sheet=None, row="arm", col="outcome"))
+            obs = np.array([[17, 7], [6, 18]], dtype=float)  # sorted alphabetically: Ctrl/Treat x Fail/Success
+            chi2_ref, p_chi2_ref, _, _ = stats.chi2_contingency(obs, correction=False)
+            or_ref, p_fish_ref = stats.fisher_exact(obs)
+            self.assertTrue(pay_x["inferable"])
+            self.assertAlmostEqual(pay_x["chi2"]["statistic"], float(chi2_ref), places=6)
+            self.assertAlmostEqual(pay_x["chi2"]["p_value"], float(p_chi2_ref), places=6)
+            self.assertAlmostEqual(pay_x["fisher_2x2"]["odds_ratio_exact"], float(or_ref), places=6)
+            self.assertAlmostEqual(pay_x["fisher_2x2"]["p_value"], float(p_fish_ref), places=6)
+
+            p_ct_deg = td / "ct_deg.csv"
+            pd.DataFrame({"arm": ["A", "A", "A"], "outcome": ["Yes", "No", "Yes"]}).to_csv(p_ct_deg, index=False)
+            _, pay_xd = ss._crosstab_core(types.SimpleNamespace(input=str(p_ct_deg), sheet=None, row="arm", col="outcome"))
+            self.assertFalse(pay_xd["inferable"])
+
     def test_doctor_json_output(self):
         """doctor.py --json must always emit valid structured JSON without crashing."""
         res = subprocess.run(
