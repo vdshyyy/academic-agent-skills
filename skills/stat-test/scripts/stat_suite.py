@@ -68,6 +68,18 @@ def _fmt_num(v: float, fmt: str = ".3f", fallback: str = "未定义") -> str:
     return format(float(v), fmt)
 
 
+def _fmt_adaptive(v: float, base_dec: int = 3, signed: bool = False) -> str:
+    """Format numbers without losing precision on small-magnitude scales (e.g. 0.001..0.008)."""
+    if v is None or pd.isna(v) or not math.isfinite(float(v)):
+        return "未定义"
+    fv = float(v)
+    av = abs(fv)
+    if 0.0 < av < 10.0 ** (-(base_dec - 1)):
+        return f"{fv:+.4g}" if signed else f"{fv:.4g}"
+    spec = f"+.{base_dec}f" if signed else f".{base_dec}f"
+    return format(fv, spec)
+
+
 def _compute_group_data_fingerprint(df: pd.DataFrame, group_col: str, value_col: str) -> Dict[str, Any]:
     """Compute a deterministic content fingerprint over (group, value) pairs for cross-module consistency."""
     pairs = sorted(
@@ -187,7 +199,10 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
         t_val = float(row["T"])
         dof = float(row["dof"])
         p_val = float(row["p_val"])
-        ci = [float(row["CI95"][0]), float(row["CI95"][1])]
+        # Compute full-precision Welch 95% CI directly (pingouin's CI95 column is pre-rounded to 2 decimals)
+        se_w = math.sqrt(float(np.var(x, ddof=1)) / len(x) + float(np.var(y, ddof=1)) / len(y))
+        t_crit_w = float(stats.t.ppf(0.975, df=max(dof, 1e-9))) if (math.isfinite(dof) and dof > 0) else float(stats.norm.ppf(0.975))
+        ci = [diff - t_crit_w * se_w, diff + t_crit_w * se_w]
         bf10 = str(row["BF10"]) if "BF10" in welch.columns else "—"
 
     # 3. Non-parametric robustness check (Mann-Whitney U)
@@ -253,7 +268,11 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
     t_cell = f"$t = {_fmt_num(t_val, '.3f', t_unavail)}$" if math.isfinite(t_val) else t_unavail
     dof_cell = _fmt_num(dof, ".2f", "—")
     p_cell = _fmt_p(p_val) if math.isfinite(p_val) else "不可用"
-    ci_cell = f"[{ci[0]:.3f}, {ci[1]:.3f}]" if (math.isfinite(ci[0]) and math.isfinite(ci[1])) else "不可用"
+    ci_cell = (
+        f"[{_fmt_adaptive(ci[0], 3)}, {_fmt_adaptive(ci[1], 3)}]"
+        if (math.isfinite(ci[0]) and math.isfinite(ci[1]))
+        else "不可用"
+    )
     L.append(
         f"| **Welch 独立 t 检验（主分析）** | {t_cell} | {dof_cell} | {p_cell} | {d_cell} | "
         f"{ci_cell} | {bf10} |"
@@ -304,9 +323,9 @@ def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
 
         L.append("\n## 三、论文规范统计汇报句式（可直接参考改写）\n")
         L.append(
-            f"> 采用预指定的 Welch 独立样本 $t$ 检验比较「{g1}」（$n = {len(x)}$，$M = {np.mean(x):.2f}$，$SD = {np.std(x, ddof=1):.2f}$）"
-            f"与「{g2}」（$n = {len(y)}$，$M = {np.mean(y):.2f}$，$SD = {np.std(y, ddof=1):.2f}$）在「{args.value}」上的差异。"
-            f"结果显示，两组{sig_txt}（均值差 $\\Delta = {diff:+.2f}$，95% CI $[{ci[0]:.2f}, {ci[1]:.2f}]$，"
+            f"> 采用预指定的 Welch 独立样本 $t$ 检验比较「{g1}」（$n = {len(x)}$，$M = {_fmt_adaptive(float(np.mean(x)), 2)}$，$SD = {_fmt_adaptive(float(np.std(x, ddof=1)), 2)}$）"
+            f"与「{g2}」（$n = {len(y)}$，$M = {_fmt_adaptive(float(np.mean(y)), 2)}$，$SD = {_fmt_adaptive(float(np.std(y, ddof=1)), 2)}$）在「{args.value}」上的差异。"
+            f"结果显示，两组{sig_txt}（均值差 $\\Delta = {_fmt_adaptive(diff, 2, signed=True)}$，95% CI $[{_fmt_adaptive(ci[0], 2)}, {_fmt_adaptive(ci[1], 2)}]$，"
             f"$t({dof:.2f}) = {t_val:.2f}$，$p$ {_fmt_p(p_val)}，{d_inline}，$\\text{{BF}}_{{10}} = {bf10}$）。"
             f"{mwu_sentence}"
         )
@@ -370,14 +389,35 @@ def _anova_core(args) -> Tuple[str, Dict[str, Any]]:
 
     norm_p, const_groups = _safe_normality_map(df, args.value, args.group)
     hom = _safe_levene(df, args.value, args.group)
-    equal_var = bool(not hom["degenerate"] and hom["p_value"] > 0.05)
+    grp_arrays = {g: df.loc[df[args.group] == g, args.value].to_numpy(dtype=float) for g in groups}
+    small_groups = [str(g) for g in groups if len(grp_arrays[g]) < 2]
+    all_constant = all(len(a) < 2 or float(np.var(a, ddof=1)) == 0.0 for a in grp_arrays.values())
+    has_zero_var = bool(const_groups) or bool(small_groups)
+    equal_var = bool(not hom["degenerate"] and not small_groups and hom["p_value"] > 0.05)
 
-    aov_std = pg.anova(dv=args.value, between=args.group, data=df, detailed=True)
-    aov_welch = pg.welch_anova(dv=args.value, between=args.group, data=df).iloc[0]
-    kw = pg.kruskal(dv=args.value, between=args.group, data=df).iloc[0]
+    kw_inferable = float(np.ptp(df[args.value].to_numpy(dtype=float))) > 0.0
+    if kw_inferable:
+        kw = pg.kruskal(dv=args.value, between=args.group, data=df).iloc[0]
+        kw_H, kw_df, kw_p = float(kw["H"]), int(kw["ddof1"]), float(kw["p_unc"])
+    else:
+        kw_H, kw_df, kw_p = float("nan"), len(groups) - 1, float("nan")
 
-    ph_gh = pg.pairwise_gameshowell(dv=args.value, between=args.group, data=df)
-    ph_tk = pg.pairwise_tukey(dv=args.value, between=args.group, data=df)
+    classic_inferable = (not small_groups) and (not all_constant)
+    if classic_inferable:
+        aov_std = pg.anova(dv=args.value, between=args.group, data=df, detailed=True)
+        std_row = aov_std.iloc[0]
+        f_std, p_std, np2 = float(std_row["F"]), float(std_row["p_unc"]), float(std_row["np2"])
+        df1_s, df2_s = float(aov_std.iloc[0]["DF"]), float(aov_std.iloc[1]["DF"])
+    else:
+        f_std, p_std, np2, df1_s, df2_s = float("nan"), float("nan"), float("nan"), float(len(groups) - 1), float("nan")
+
+    welch_inferable = (not small_groups) and (not has_zero_var)
+    if welch_inferable:
+        aov_welch = pg.welch_anova(dv=args.value, between=args.group, data=df).iloc[0]
+        w_F, w_df1, w_df2 = float(aov_welch["F"]), float(aov_welch["ddof1"]), float(aov_welch["ddof2"])
+        w_p, w_np2 = float(aov_welch["p_unc"]), float(aov_welch["np2"])
+    else:
+        w_F, w_df1, w_df2, w_p, w_np2 = float("nan"), float(len(groups) - 1), float("nan"), float("nan"), float("nan")
 
     L = [f"# 多组独立比较统计分析报告（`{args.value}` 按 `{args.group}`，共 {len(groups)} 组）\n"]
     L.append("## 一、各组描述统计与前提诊断\n")
@@ -385,61 +425,94 @@ def _anova_core(args) -> Tuple[str, Dict[str, Any]]:
     L.append("|---|---|---|---|---|---|")
     grp_list = []
     for g in groups:
-        arr = df.loc[df[args.group] == g, args.value].to_numpy(dtype=float)
+        arr = grp_arrays[g]
+        sd_g = float(np.std(arr, ddof=1)) if len(arr) >= 2 else float("nan")
         sp = float(norm_p.get(g, float("nan")))
-        sp_str = "常量组跳过" if str(g) in const_groups else _fmt_p(sp)
-        L.append(f"| {g} | {len(arr)} | {np.mean(arr):.3f} | {np.std(arr, ddof=1):.3f} | {np.median(arr):.3f} | {sp_str} |")
+        if len(arr) < 2:
+            sp_str = "样本量不足(n<2)"
+        elif str(g) in const_groups:
+            sp_str = "常量组跳过"
+        else:
+            sp_str = _fmt_p(sp)
+        L.append(
+            f"| {g} | {len(arr)} | {_fmt_adaptive(float(np.mean(arr)), 3)} | "
+            f"{_fmt_adaptive(sd_g, 3) if math.isfinite(sd_g) else '不可估'} | "
+            f"{_fmt_adaptive(float(np.median(arr)), 3)} | {sp_str} |"
+        )
         grp_list.append({
             "name": str(g), "n": int(len(arr)), "mean": float(np.mean(arr)),
-            "sd": float(np.std(arr, ddof=1)), "median": float(np.median(arr)), "shapiro_p": sp,
+            "sd": sd_g, "median": float(np.median(arr)), "shapiro_p": sp,
         })
-    if hom["degenerate"]:
-        L.append("\n- **方差齐性（Levene 检验）**：存在零方差常量组，已默认按方差不齐主路线汇报 **Welch ANOVA + Games-Howell**。\n")
+
+    if small_groups:
+        L.append(
+            f"\n- **退化诊断（样本量不足）**：分组 {small_groups} 样本量 $n < 2$，无法估计组内方差；"
+            f"参数 ANOVA / Welch ANOVA 与事后两两检验不可用，仅保留描述统计与非参参考，请先补足样本。\n"
+        )
+    elif has_zero_var:
+        L.append(
+            f"\n- **退化诊断（零方差常量组）**：分组 {const_groups} 组内方差为 0，Welch ANOVA（逆方差加权）与 Games-Howell 不适用；"
+            f"请优先参考非参 Kruskal-Wallis，并在核实测量截断/精度后谨慎参考经典 ANOVA。\n"
+        )
     else:
         L.append(
             f"\n- **方差齐性（Levene 检验）**：$F = {hom['statistic']:.3f}$，$p$ {_fmt_p(hom['p_value'])} → "
             f"{'未拒绝齐性，可参考经典 ANOVA + Tukey HSD' if equal_var else '方差不齐，主分析采用 **Welch ANOVA + Games-Howell**'}。\n"
         )
 
-    std_row = aov_std.iloc[0]
-    f_std, p_std, np2 = float(std_row["F"]), float(std_row["p_unc"]), float(std_row["np2"])
-    df1_s, df2_s = float(aov_std.iloc[0]["DF"]), float(aov_std.iloc[1]["DF"])
-
     L.append("## 二、总体差异检验汇总\n")
     L.append("| 检验方法 | 统计量 | 自由度 | 精确 $p$ 值 | 效应量 |")
     L.append("|---|---|---|---|---|")
-    L.append(f"| **Welch ANOVA（方差不齐稳健）** | $F = {float(aov_welch['F']):.3f}$ | ({float(aov_welch['ddof1']):.0f}, {float(aov_welch['ddof2']):.2f}) | {_fmt_p(float(aov_welch['p_unc']))} | $\\eta_p^2 = {float(aov_welch['np2']):.3f}$ |")
-    L.append(f"| 经典单因素 ANOVA | $F = {f_std:.3f}$ | ({df1_s:.0f}, {df2_s:.0f}) | {_fmt_p(p_std)} | $\\eta_p^2 = {np2:.3f}$ |")
-    L.append(f"| Kruskal-Wallis（非参稳健对照） | $H = {float(kw['H']):.3f}$ | {int(kw['ddof1'])} | {_fmt_p(float(kw['p_unc']))} | — |")
+    if welch_inferable:
+        L.append(f"| **Welch ANOVA（方差不齐稳健）** | $F = {w_F:.3f}$ | ({w_df1:.0f}, {w_df2:.2f}) | {_fmt_p(w_p)} | $\\eta_p^2 = {w_np2:.3f}$ |")
+    else:
+        reason = "存在 n<2 分组" if small_groups else "存在零方差常量组"
+        L.append(f"| **Welch ANOVA（方差不齐稳健）** | 不可用（{reason}） | — | 不可用 | — |")
+    if classic_inferable:
+        L.append(f"| 经典单因素 ANOVA | $F = {f_std:.3f}$ | ({df1_s:.0f}, {df2_s:.0f}) | {_fmt_p(p_std)} | $\\eta_p^2 = {np2:.3f}$ |")
+    else:
+        L.append("| 经典单因素 ANOVA | 不可用（退化/样本不足） | — | 不可用 | — |")
+    if kw_inferable:
+        L.append(f"| Kruskal-Wallis（非参稳健对照） | $H = {kw_H:.3f}$ | {kw_df} | {_fmt_p(kw_p)} | — |")
+    else:
+        L.append("| Kruskal-Wallis（非参稳健对照） | 不可用（全样本恒定） | — | 不可用 | — |")
 
-    ph = ph_tk if equal_var else ph_gh
-    ph_name = "Tukey HSD" if equal_var else "Games-Howell"
-    p_col = "p_tukey" if "p_tukey" in ph.columns else ("pval" if "pval" in ph.columns else "p_val")
-    k_groups = len(groups)
-    L.append(f"\n## 三、事后两两比较（{ph_name}）\n")
-    L.append("| 对比组 A | 对比组 B | 均值差 | 同时 95% CI | 标准误 | 校正后 $p$ 值 | Hedges' $g$ |")
-    L.append("|---|---|---|---|---|---|---|")
     posthoc_list = []
-    for _, r in ph.iterrows():
-        diff_ij = float(r["diff"])
-        se_ij = float(r["se"])
-        df_ij = float(r["df"]) if ("df" in ph.columns and pd.notna(r["df"]) and float(r["df"]) > 0) else float(df2_s)
-        if math.isfinite(df_ij) and df_ij > 0 and k_groups >= 2:
-            # Exact simultaneous critical value matching Tukey HSD / Games-Howell adjusted p-values
-            crit_ij = float(stats.studentized_range.ppf(0.95, k_groups, max(df_ij, 1.0))) / math.sqrt(2.0)
+    k_groups = len(groups)
+    if small_groups or all_constant:
+        ph_name = "不可用（退化/样本不足）"
+        L.append(f"\n## 三、事后两两比较\n\n> ⚠️ 因{'存在 n < 2 分组' if small_groups else '全部组均无方差'}，无法进行参数事后两两推断。\n")
+    else:
+        if equal_var or (not welch_inferable and classic_inferable):
+            ph = pg.pairwise_tukey(dv=args.value, between=args.group, data=df)
+            ph_name = "Tukey HSD" if equal_var else "Tukey HSD（因零方差常量组降级，须谨慎解读）"
         else:
-            crit_ij = float(stats.norm.ppf(0.975))
-        ci_lo_ij, ci_hi_ij = diff_ij - crit_ij * se_ij, diff_ij + crit_ij * se_ij
-        L.append(
-            f"| {r['A']} | {r['B']} | {diff_ij:+.3f} | [{ci_lo_ij:+.3f}, {ci_hi_ij:+.3f}] | "
-            f"{se_ij:.3f} | {_fmt_p(float(r[p_col]))} | {float(r['hedges']):+.3f} |"
-        )
-        posthoc_list.append({
-            "A": str(r["A"]), "B": str(r["B"]), "diff": diff_ij,
-            "diff_ci95": [ci_lo_ij, ci_hi_ij],
-            "ci_type": "simultaneous_studentized_range",
-            "se": se_ij, "p_adj": float(r[p_col]), "hedges_g": float(r["hedges"]),
-        })
+            ph = pg.pairwise_gameshowell(dv=args.value, between=args.group, data=df)
+            ph_name = "Games-Howell"
+        p_col = "p_tukey" if "p_tukey" in ph.columns else ("pval" if "pval" in ph.columns else "p_val")
+        L.append(f"\n## 三、事后两两比较（{ph_name}）\n")
+        L.append("| 对比组 A | 对比组 B | 均值差 | 同时 95% CI | 标准误 | 校正后 $p$ 值 | Hedges' $g$ |")
+        L.append("|---|---|---|---|---|---|---|")
+        for _, r in ph.iterrows():
+            diff_ij = float(r["diff"])
+            se_ij = float(r["se"])
+            df_ij = float(r["df"]) if ("df" in ph.columns and pd.notna(r["df"]) and float(r["df"]) > 0) else float(df2_s)
+            if math.isfinite(df_ij) and df_ij > 0 and k_groups >= 2:
+                crit_ij = float(stats.studentized_range.ppf(0.95, k_groups, max(df_ij, 1.0))) / math.sqrt(2.0)
+            else:
+                crit_ij = float(stats.norm.ppf(0.975))
+            ci_lo_ij, ci_hi_ij = diff_ij - crit_ij * se_ij, diff_ij + crit_ij * se_ij
+            L.append(
+                f"| {r['A']} | {r['B']} | {_fmt_adaptive(diff_ij, 3, signed=True)} | "
+                f"[{_fmt_adaptive(ci_lo_ij, 3, signed=True)}, {_fmt_adaptive(ci_hi_ij, 3, signed=True)}] | "
+                f"{_fmt_adaptive(se_ij, 3)} | {_fmt_p(float(r[p_col]))} | {float(r['hedges']):+.3f} |"
+            )
+            posthoc_list.append({
+                "A": str(r["A"]), "B": str(r["B"]), "diff": diff_ij,
+                "diff_ci95": [ci_lo_ij, ci_hi_ij],
+                "ci_type": "simultaneous_studentized_range",
+                "se": se_ij, "p_adj": float(r[p_col]), "hedges_g": float(r["hedges"]),
+            })
 
     payload = _json_safe({
         "command": "anova",
@@ -448,13 +521,14 @@ def _anova_core(args) -> Tuple[str, Dict[str, Any]]:
         "data_signature": _compute_group_data_fingerprint(df, args.group, args.value),
         "groups": grp_list,
         "levene": hom,
+        "constant_groups": const_groups,
+        "insufficient_sample_groups": small_groups,
         "welch_anova": {
-            "F": float(aov_welch["F"]), "ddof1": float(aov_welch["ddof1"]),
-            "ddof2": float(aov_welch["ddof2"]), "p_value": float(aov_welch["p_unc"]),
-            "np2": float(aov_welch["np2"]),
+            "inferable": welch_inferable,
+            "F": w_F, "ddof1": w_df1, "ddof2": w_df2, "p_value": w_p, "np2": w_np2,
         },
-        "classic_anova": {"F": f_std, "df1": df1_s, "df2": df2_s, "p_value": p_std, "np2": np2},
-        "kruskal_wallis": {"H": float(kw["H"]), "df": int(kw["ddof1"]), "p_value": float(kw["p_unc"])},
+        "classic_anova": {"inferable": classic_inferable, "F": f_std, "df1": df1_s, "df2": df2_s, "p_value": p_std, "np2": np2},
+        "kruskal_wallis": {"inferable": kw_inferable, "H": kw_H, "df": kw_df, "p_value": kw_p},
         "posthoc_method": ph_name,
         "posthoc": posthoc_list,
     })

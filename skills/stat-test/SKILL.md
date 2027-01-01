@@ -1,17 +1,17 @@
 ---
 name: stat-test
-description: 科研与统计实证分析全流程技能：研究设计导向的检验选型、前提假设诊断（正态/方差齐性/异方差 BP/自相关 DW/共线 VIF）、参数/非参/Welch/稳健标准误(HC3)推断、必报效应量与 95% 置信区间、先验与敏感性功效分析、以及规范中英文论文统计汇报与三线表输出（基于本机 pingouin 0.7 + scipy + statsmodels，零额外依赖）。Invoke when 用户要做假设检验、两组/多组均值对比（t检验/Welch/Mann-Whitney/ANOVA/Kruskal-Wallis）、卡方检验、相关或回归诊断、计算效应量与统计功效、或需要规范的统计结果汇报。Do NOT use for 脏表体检与数据清洗预处理（先用 `stat-clean`）、科研诊断绘图（画图转用 `plot-sci`）或完整数模竞赛建模流程（用 `math-modeler`）。
-license: MIT (adapted from K-Dense-AI/scientific-agent-skills for local Python 3.11 + Chinese academic workflow)
+description: 科研与统计实证分析全流程技能：研究设计导向的检验选型、前提假设诊断（正态/方差齐性/异方差 BP/自相关 DW/共线 VIF）、参数/非参/Welch/稳健标准误(HC3)推断、必报效应量与 95% 置信区间、先验与敏感性功效分析、以及规范中英文论文统计汇报与三线表输出（基于开源 pingouin + scipy + statsmodels）。Invoke when 用户要做假设检验、两组/多组均值对比（t检验/Welch/Mann-Whitney/ANOVA/Kruskal-Wallis）、卡方检验、相关或回归诊断、计算效应量与统计功效、或需要规范的统计结果汇报。Do NOT use for 脏表体检与数据清洗预处理（先用 `stat-clean`）、科研诊断绘图（画图转用 `plot-sci`）或完整数模竞赛建模流程（用 `math-modeler`）。
+license: MIT (adapted from K-Dense-AI/scientific-agent-skills for Python 3.10+ & Chinese academic workflow)
 ---
 
 # stat-test — 规范统计推断、假设诊断与论文级汇报
 
-> **上下游边界**：拿到原始脏表先走 `stat-clean`（体检 + 可控清洗）；**本技能负责中间最核心的统计推断与假设检验**；画顶刊诊断图（残差四联图 / 显著性括号 / 配对估算 / 火山图 / KM 生存）转 `plot-sci`；写进 Word 报告转 `office-word`。重算力全贝叶斯 MCMC（如 `PyMC`）建议导出 `.ipynb` 上 **Google Colab Pro** 跑，本地不装重编译库。
+> **上下游边界**：拿到原始脏表先走 `stat-clean`（体检 + 可控清洗）；**本技能负责中间最核心的统计推断与假设检验**；画顶刊诊断图（残差四联图 / 显著性括号 / 配对估算 / 火山图 / KM 生存）转 `plot-sci`；写进 Word 报告转 `office-word`。重算力全贝叶斯 MCMC（如 `PyMC`）建议在独立虚拟环境或云端 Notebook 运行，避免污染基础统计环境。
 
-## 一、本机已就绪运行栈（零额外安装）
+## 一、推荐开源运行栈
 
-- **Python 3.11.9** + **`pingouin 0.7.0`** + **`statsmodels 0.15.0`** + **`scipy 1.16.3`** + `pandas` / `numpy`
-- **`pingouin 0.7` 关键避坑**：
+- **Python 3.10+** + **`pingouin >= 0.5`** + **`statsmodels`** + **`scipy`** + `pandas` / `numpy`
+- **`pingouin` 关键避坑**：
   - 列名为 `p_val`、`cohen_d`、`CI95`、`p_unc`（不要写旧版 `p-val` / `cohen-d`）；
   - `pg.ttest` 的 `cohen_d` 返回**绝对值**，且 `correction='auto'` 按样本量是否相等而非方差齐性决定是否用 Welch——**双样本均数对比默认显式设 `correction=True`（预指定 Welch t 检验）并手动保留有符号效应量**；
   - `pg.ttest` 的 `power` 列是事后观测功效（observed power），**严禁用它解释无显著性结果**，应改做敏感性分析（最小可检出效应量 MDE）。

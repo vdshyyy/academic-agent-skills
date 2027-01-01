@@ -404,17 +404,77 @@ def build_document_spec(mode: str, root: Path) -> dict[str, Any]:
             "由后半程长时间平缓稳态造成整体分布左偏所致，属于真实物理瞬态而非异常脏数据，严禁作离群剔除或缩尾处理。"
         ),
     })
+    # Dynamically compute steady-state diagnostics for the active mode (official or synthetic)
+    # so Section 2 prose ALWAYS matches Figure 2 (raw_q3_env_steady_diagnostic.png) with zero hardcoding.
+    import numpy as _np
+    from scipy import stats as _stats
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from src.data_io import load_env_data as _load_env_data
+
+    _env = _load_env_data(mode=mode, project_root=root)
+    _t_s = _np.asarray(_env["t_s"], dtype=float)
+    _T_obs = _np.asarray(_env["T_C"], dtype=float)
+    _C_obs = _np.asarray(_env["C_kgkg"], dtype=float)
+    _mask_ss = _t_s >= 9000.0 - 1e-9
+    _T_ss = _T_obs[_mask_ss]
+    _C_ss = _C_obs[_mask_ss]
+    _n_ss = int(len(_T_ss))
+    _df_ss = _n_ss - 1
+    _T_mean, _T_sd = float(_np.mean(_T_ss)), float(_np.std(_T_ss, ddof=1))
+    _C_mean, _C_sd = float(_np.mean(_C_ss)), float(_np.std(_C_ss, ddof=1))
+    _t_T, _p_T = _stats.ttest_1samp(_T_ss, 50.0)
+    _t_C, _p_C = _stats.ttest_1samp(_C_ss, 0.0500)
+    _d_T = (_T_mean - 50.0) / max(_T_sd, 1e-12)
+    _d_C = (_C_mean - 0.0500) / max(_C_sd, 1e-12)
+    _res_T = _T_ss - _T_mean
+    _res_C = _C_ss - _C_mean
+    _sw_T = float(_stats.shapiro(_res_T).pvalue) if _n_ss >= 3 else float("nan")
+    _ks_T = float(_stats.kstest(_T_ss - 50.0, "uniform", args=(-0.25, 0.50)).pvalue)
+    _ks_C = float(_stats.kstest(_C_ss - 0.0500, "uniform", args=(-2.5e-4, 5.0e-4)).pvalue)
+    _dw_T = float(_np.sum(_np.diff(_res_T) ** 2) / max(float(_np.sum(_res_T ** 2)), 1e-18))
+    _dw_C = float(_np.sum(_np.diff(_res_C) ** 2) / max(float(_np.sum(_res_C ** 2)), 1e-18))
+
+    def _fmt_p_inline(p_val: float) -> str:
+        if p_val < 0.0001:
+            return f"p = {fmt_sci_latex(p_val)}"
+        return f"p = {p_val:.4f}"
+
+    _ss_verdict = (
+        "两个单样本检验均未拒绝目标平台值（$p > 0.05$），表明 2.5 小时后烘房温湿度已进入围绕目标设定值平稳波动的稳态平台；"
+        if (_p_T > 0.05 and _p_C > 0.05)
+        else (
+            "单样本检验提示在 2.5 小时起算窗内仍存在可检出的微小渐近偏置"
+            f"（均值相对设定值偏差仅 ${abs(_T_mean - 50.0):.4f}$ 摄氏度与 ${abs(_C_mean - 0.0500):.6f}$），"
+            "因此将光滑截断与恒定平台衔接点设于观测期末 $t = 4\\ \\mathrm{h}$ 更为稳妥；"
+        )
+    )
+    _ks_verdict = (
+        f"Kolmogorov-Smirnov 检验未拒绝零均值有界均匀噪声 $\\mathcal{{U}}[-0.25, +0.25]$ 摄氏度（${_fmt_p_inline(_ks_T)}$）"
+        f"与 $\\mathcal{{U}}[-2.5\\times 10^{{-4}}, +2.5\\times 10^{{-4}}]$（${_fmt_p_inline(_ks_C)}$），"
+        if (_ks_T > 0.05 and _ks_C > 0.05)
+        else (
+            f"参考均匀噪声分布 $\\mathcal{{U}}[-0.25, +0.25]$ 摄氏度（KS 检验 ${_fmt_p_inline(_ks_T)}$）"
+            f"与 $\\mathcal{{U}}[-2.5\\times 10^{{-4}}, +2.5\\times 10^{{-4}}]$（KS 检验 ${_fmt_p_inline(_ks_C)}$）的拟合对比提示残差仍受微弱非均匀尾迹影响，"
+        )
+    )
+    _dw_verdict = (
+        f"Durbin-Watson 统计量分别为 {_dw_T:.3f} 与 {_dw_C:.3f}，未检出明显一阶自相关（见图 2）。"
+        if (1.5 <= _dw_T <= 2.5 and 1.5 <= _dw_C <= 2.5)
+        else f"Durbin-Watson 统计量分别为 {_dw_T:.3f} 与 {_dw_C:.3f}，反映连续平滑曲线尾迹带来的局部正自相关（见图 2）。"
+    )
+
     add({
         "type": "p",
         "text": (
-            "由于问题 3 与问题 4 的烘干周期跨越两至三天，远超附件 1 的 4 小时观测窗，必须通过严格统计推断确定稳态拐点与外推策略。"
-            "在时间窗口 $t \\ge 7200\\ \\mathrm{s}$ 内，单样本均值检验仍拒绝平台设定值（$p < 0.04$），说明系统尚存微弱上升尾迹；"
-            "而当截断窗口推进至 $t \\ge 9000\\ \\mathrm{s}$（2.5 小时后，样本量 $n = 91$）时，烘房温度样本均值为 $50.0049 \\pm 0.1549$ 摄氏度"
-            "（对比 50.0 摄氏度的单样本检验 $t(90) = 0.305,\\ p = 0.7614$，效应量 $d = 0.0319$），"
-            "环境水分浓度样本均值为 $0.04999 \\pm 0.00015$（对比 0.0500 的单样本检验 $t(90) = -0.387,\\ p = 0.6995$，效应量 $d = -0.0406$）。"
-            "进一步对稳态残差做分布拟合与自相关检验：Shapiro-Wilk 检验强烈拒绝正态分布（$p \\le 0.0001$），"
-            "而 Kolmogorov-Smirnov 检验高度接受零均值有界均匀白噪声 $\\mathcal{U}[-0.25, +0.25]$ 摄氏度（$p = 0.6158$）与 $\\mathcal{U}[-2.5\\times 10^{-4}, +2.5\\times 10^{-4}]$（$p = 0.3538$），"
-            "Durbin-Watson 统计量分别为 2.081 与 2.185，证实相邻采样点误差相互独立（见图 2）。"
+            "由于问题 3 与问题 4 的烘干周期跨越两至三天，远超附件 1 的 4 小时观测窗，必须通过统计诊断核定稳态平台与外推衔接点。"
+            f"在截断窗口 $t \\ge 9000\\ \\mathrm{{s}}$（2.5 小时后，样本量 $n = {_n_ss}$）内，烘房温度样本均值为 ${_T_mean:.4f} \\pm {_T_sd:.4f}$ 摄氏度"
+            f"（对比 50.0 摄氏度的单样本检验 $t({_df_ss}) = {_t_T:.3f},\\ {_fmt_p_inline(float(_p_T))}$，效应量 $d = {_d_T:.4f}$），"
+            f"环境水分浓度样本均值为 ${_C_mean:.5f} \\pm {_C_sd:.5f}$（对比 0.0500 的单样本检验 $t({_df_ss}) = {_t_C:.3f},\\ {_fmt_p_inline(float(_p_C))}$，效应量 $d = {_d_C:.4f}$）。"
+            f"{_ss_verdict}"
+            f"进一步对稳态残差做分布与自相关诊断：Shapiro-Wilk 正态性检验为 ${_fmt_p_inline(_sw_T)}$，"
+            f"{_ks_verdict}"
+            f"{_dw_verdict}"
         ),
     })
 

@@ -197,7 +197,7 @@ python scripts/pptx_build.py spec.json 输出.pptx
 
 1. **跑扫描**：`python scripts/scan.py 输出.pptx`
    报 L1/L2 词命中、反转句式、标题含数字、每页字数分布（是否太均匀）、空 callout、备注覆盖率、占位符。
-2. **逐页渲染并目检（本机 PowerPoint COM + `pymupdf`，无需 LibreOffice）**：
+2. **逐页渲染并目检（Windows 优先 PowerPoint COM，macOS/Linux 自动降级 LibreOffice + `pymupdf`）**：
    ```powershell
    python scripts/render_slides.py 输出.pptx _preview --dpi 144
    ```
@@ -212,7 +212,7 @@ python scripts/pptx_build.py spec.json 输出.pptx
    ```
 6. **改稿循环**：改 `spec.json` → 重跑脚本 → 再看。**不要直接改 pptx**，否则下次重跑会把你的手改覆盖掉。唯一例外是用户只要求动一两处文字，那就用 python-pptx 定点改（`shape.text_frame.paragraphs[0].runs[0].text = "..."`）。
 
-⚠️ **改完标题要回头看正文**：只改标题行，卡片标题、callout、副标题里的对仗句会原样留着——观众听到的是整页，不是标题那一行。这次就是标题全改干净了，四张卡的正文还是「AI 擅长发散，不擅长收敛」「它缺的不是知识，是坐标」。
+⚠️ **改完标题要回头看正文**：只改标题行，卡片标题、callout、副标题里的对仗/套话句会原样留着——观众听到的是整页，不是标题那一行，审校时务必逐张检查卡片正文与备注。
 
 ---
 

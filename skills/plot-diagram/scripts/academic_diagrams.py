@@ -148,14 +148,25 @@ def render_math_inline(s: str) -> str:
         (r"\\mathcal\{([^}]+)\}", r"<i>\1</i>"),
         (r"\\mathbb\{([^}]+)\}", r"<b>\1</b>"),
     ]
+    # Protect backtick code spans (e.g. `frozen_numbers.json`) from math subscript mangling
+    code_stash: list[str] = []
+    def _stash_code(m: re.Match) -> str:
+        code_stash.append(f"<code>{m.group(1)}</code>")
+        return f"\x00CODE{len(code_stash) - 1}\x00"
+    text = re.sub(r"`([^`]+)`", _stash_code, text)
+
     for pat, sub in repl:
         text = re.sub(pat, sub, text)
     text = re.sub(r"\^\{([^}]+)\}", r"<sup>\1</sup>", text)
     text = re.sub(r"_\{([^}]+)\}", r"<sub>\1</sub>", text)
     text = re.sub(r"\^([A-Za-z0-9*+\-]+)", r"<sup>\1</sup>", text)
-    text = re.sub(r"_([A-Za-z0-9]+)", r"<sub>\1</sub>", text)
+    # Only convert bare subscripts for short math tokens (e.g. x_0, x_t, ESS_t, Bi_m),
+    # never snake_case code filenames like frozen_numbers.json or audit_paper.py.
+    text = re.sub(r"(?<![a-z]{3})_([0-9]+|[A-Za-z])(?![A-Za-z0-9_])", r"<sub>\1</sub>", text)
     text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
     text = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<i>\1</i>", text)
+    for idx, snippet in enumerate(code_stash):
+        text = text.replace(f"\x00CODE{idx}\x00", snippet)
     return text
 
 

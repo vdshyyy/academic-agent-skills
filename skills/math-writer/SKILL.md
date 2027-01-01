@@ -86,7 +86,7 @@ python "<SKILLS_DIR>/office-word/scripts/office/validate.py" "<PROJECT_ROOT>/完
 python "<SKILLS_DIR>/math-reviewer/scripts/audit_paper.py" "<PROJECT_ROOT>/完整论文.docx" --numbers "<PROJECT_ROOT>/results/frozen_numbers.json"
 ```
 
-注意：`office-word` 构建脚本（`new_doc.js` / `convert_paper.js`）默认在 OMML 公式解析报错时直接中止；若使用 `word_render.py --save-updated` 刷新域，须在终检前复查并清理 Word COM 写入的 `lastModifiedBy` 匿名元数据。交付 LaTeX 时依次运行：
+注意：`office-word` 构建脚本（`new_doc.js`）默认在 OMML 公式解析报错时直接中止；若使用 `word_render.py --save-updated` 刷新域，须在终检前复查并清理 Word COM 写入的 `lastModifiedBy` 匿名元数据。交付 LaTeX 时依次运行：
 
 ```powershell
 python "<SKILL_ROOT>/tools/latex/scripts/latex_paper.py" doctor --engine xelatex --bibliography-backend <none|bibtex|biber> --need-pandoc

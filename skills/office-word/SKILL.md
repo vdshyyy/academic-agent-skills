@@ -93,5 +93,5 @@ python "$S\scripts\word_render.py" "工作区\report.docx" --out-dir "工作区\
 - **手写 `docx-js` 复杂排版代码（样式、页眉页脚、目录、SEQ 域、多级列表）** → `references/docx_js_guide.md`
 - **已有 `.docx` 无损 XML 编辑、修订（Tracked Changes）与批注（Comments）规范** → `references/xml_editing_ref.md`
 - **中文学术 Word 排版 11 大经典踩坑与底层修复细节** → `references/md_to_word_pitfalls.md`
-- **OMML 公式零静默降级红线**：`scripts/new_doc.js` 与 `scripts/convert_paper.js` 默认均启用 `temml(..., { throwOnError: true })` 并校验 `<merror>`，遇到任意公式解析失败将列出全部错误公式并**以非 0 退出码中止构建**（仅显式传 `--allow-formula-fallback` 时放行）。编写自定义渲染脚本时同样必须遵守此红线，且**严禁对非算符符号（如 `\mathbb{E}`、`\mathcal{F}`）强加 `\nolimits`**（仅对 `\max/\min/\sup/\inf/\lim/\sum/\prod` 等真实大算符使用）。
+- **OMML 公式零静默降级红线**：`scripts/new_doc.js` 默认启用 `temml(..., { throwOnError: true })` 并校验 `<merror>`，遇到任意公式解析失败将列出全部错误公式并**以非 0 退出码中止构建**（仅显式传 `--allow-formula-fallback` 时放行）。编写自定义渲染脚本时同样必须遵守此红线，且**严禁对非算符符号（如 `\mathbb{E}`、`\mathcal{F}`）强加 `\nolimits`**（仅对 `\max/\min/\sup/\inf/\lim/\sum/\prod` 等真实大算符使用）。
 - **Word 原生可编辑三线学术伪代码框（Algorithm 1 + OMML 公式 + 右对齐 ▷ 注释）** → 需插入算法迭代步骤时，直接用 `docx` 三线表（顶线 1.5pt、标题底线 0.75pt、底线 1.5pt，无竖线）+ 三列（行号右对齐 / 缩进伪代码含加粗关键字与原生 OMML 公式 / 注释右对齐 `▷` 深海青 `#264653`）构建；或需要高清独立图时调用 `../plot-diagram/SKILL.md` 的 `pseudocode` 引擎。

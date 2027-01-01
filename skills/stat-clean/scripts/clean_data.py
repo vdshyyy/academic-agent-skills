@@ -143,10 +143,29 @@ def clean_dataframe(
                 today_lim = pd.Timestamp(datetime.now() + timedelta(days=1))
                 fut_cnt = int((parsed_dt.dropna() > today_lim).sum())
                 formatted = pd.Series(np.nan, index=df.index, dtype="object")
-                ok_idx = parsed_dt.dropna().index
-                formatted.loc[ok_idx] = parsed_dt.dropna().dt.strftime("%Y-%m-%d")
+                ok_dt = parsed_dt.dropna()
+                ok_idx = ok_dt.index
+                has_time = bool(
+                    len(ok_dt) > 0
+                    and (
+                        (ok_dt.dt.hour != 0)
+                        | (ok_dt.dt.minute != 0)
+                        | (ok_dt.dt.second != 0)
+                        | (ok_dt.dt.microsecond != 0)
+                    ).any()
+                )
+                has_micro = bool(len(ok_dt) > 0 and (ok_dt.dt.microsecond != 0).any())
+                if has_micro:
+                    dt_fmt = "%Y-%m-%d %H:%M:%S.%f"
+                    note = "标准化日期时间 YYYY-MM-DD HH:MM:SS.ffffff（保留微秒精度）"
+                elif has_time:
+                    dt_fmt = "%Y-%m-%d %H:%M:%S"
+                    note = "标准化日期时间 YYYY-MM-DD HH:MM:SS（保留原始时分秒精度）"
+                else:
+                    dt_fmt = "%Y-%m-%d"
+                    note = "标准化日期 YYYY-MM-DD"
+                formatted.loc[ok_idx] = ok_dt.dt.strftime(dt_fmt)
                 df[col] = formatted
-                note = f"标准化日期 YYYY-MM-DD"
                 if fut_cnt:
                     note += f"（⚠️ 保留 {fut_cnt} 个未来日期待人工复核）"
                 actions.append(note)

@@ -648,6 +648,108 @@ class TestCoreSkillsLogic(unittest.TestCase):
         self.assertEqual(cleaned["score_2"].tolist(), [20, 40])
         self.assertTrue(any("同名列冲突" in op for op in ops))
 
+    def test_stat_test_compare2_small_scale_ci_precision(self):
+        """Regression test: small-scale compare2 CI95 must keep full precision (not pingouin's 2-decimal [-0.01, -0.00])."""
+        try:
+            import types
+            import pandas as pd
+            import pingouin  # noqa: F401
+        except ImportError:
+            self.skipTest("statistical stack not installed")
+
+        ss = _load_module("stat_suite_prec", "skills/stat-test/scripts/stat_suite.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            p_csv = Path(tmp) / "small.csv"
+            pd.DataFrame({
+                "grp": ["A"] * 5 + ["B"] * 5,
+                "val": [0.001, 0.002, 0.003, 0.004, 0.005, 0.004, 0.005, 0.006, 0.007, 0.008],
+            }).to_csv(p_csv, index=False)
+            md, payload = ss._compare2_core(types.SimpleNamespace(input=str(p_csv), sheet=None, group="grp", value="val"))
+            lo, hi = payload["welch"]["diff_ci95"]
+            self.assertAlmostEqual(lo, -0.005306004, places=5)
+            self.assertAlmostEqual(hi, -0.000693996, places=5)
+            self.assertLess(hi, 0.0)
+            self.assertNotIn("[-0.01, -0.00]", md)
+
+    def test_stat_clean_preserves_datetime_time_precision(self):
+        """Regression test: timestamps with HH:MM:SS must NOT be truncated to YYYY-MM-DD."""
+        try:
+            import pandas as pd
+        except ImportError:
+            self.skipTest("pandas not installed")
+
+        sc_scripts = str(REPO_ROOT / "skills/stat-clean/scripts")
+        if sc_scripts not in sys.path:
+            sys.path.insert(0, sc_scripts)
+        cd = _load_module("clean_data_dt", "skills/stat-clean/scripts/clean_data.py")
+
+        df_raw = pd.DataFrame({
+            "ts": ["2026-01-01 08:00:00", "2026-01-01 12:00:00", "2026-01-01 18:00:00"],
+            "load": [100.0, 200.0, 150.0],
+        })
+        cleaned, _, _ = cd.clean_dataframe(df_raw)
+        self.assertEqual(
+            cleaned["ts"].tolist(),
+            ["2026-01-01 08:00:00", "2026-01-01 12:00:00", "2026-01-01 18:00:00"],
+        )
+        self.assertEqual(int(cleaned.duplicated().sum()), 0)
+
+    def test_stat_test_anova_degenerate_constant_and_singleton_groups(self):
+        """Regression test: 3-group ANOVA with a constant group or n=1 group must degrade gracefully without crashing."""
+        try:
+            import types
+            import pandas as pd
+            import pingouin  # noqa: F401
+        except ImportError:
+            self.skipTest("statistical stack not installed")
+
+        ss = _load_module("stat_suite_deg", "skills/stat-test/scripts/stat_suite.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            p_const = Path(tmp) / "anova_const.csv"
+            pd.DataFrame({
+                "grp": ["A"] * 4 + ["B"] * 4 + ["C"] * 4,
+                "val": [5.0, 5.0, 5.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0],
+            }).to_csv(p_const, index=False)
+            _, pay_c = ss._anova_core(types.SimpleNamespace(input=str(p_const), sheet=None, group="grp", value="val"))
+            self.assertFalse(pay_c["welch_anova"]["inferable"])
+            self.assertTrue(pay_c["kruskal_wallis"]["inferable"])
+
+            p_single = Path(tmp) / "anova_single.csv"
+            pd.DataFrame({
+                "grp": ["A"] + ["B"] * 4 + ["C"] * 4,
+                "val": [5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0],
+            }).to_csv(p_single, index=False)
+            _, pay_s = ss._anova_core(types.SimpleNamespace(input=str(p_single), sheet=None, group="grp", value="val"))
+            self.assertFalse(pay_s["welch_anova"]["inferable"])
+            self.assertFalse(pay_s["classic_anova"]["inferable"])
+            self.assertEqual(pay_s["posthoc"], [])
+
+    def test_plot_cli_km_zero_events_and_diagram_snake_case_guard(self):
+        """Regression test: KM with 0 events returns NaN p (not 1.0) & extends tail; academic_diagrams preserves snake_case."""
+        try:
+            import math
+            import numpy as np
+            import pandas as pd
+            import matplotlib  # noqa: F401
+        except ImportError:
+            self.skipTest("plotting stack not installed")
+
+        pc = _load_module("plot_cli_km", "skills/viz-shared/plot_cli.py")
+        t1, e1 = np.array([2.0, 5.0, 10.0]), np.array([0, 0, 0])
+        t2, e2 = np.array([3.0, 6.0, 12.0]), np.array([0, 0, 0])
+        chi2_v, p_lr = pc._asymptotic_logrank(t1, e1, t2, e2)
+        self.assertTrue(math.isnan(chi2_v) and math.isnan(p_lr))
+        ts, ss_vals, *_ = pc._km_curve(t1, e1)
+        self.assertAlmostEqual(float(ts[-1]), 10.0)
+        self.assertAlmostEqual(float(ss_vals[-1]), 1.0)
+
+        ad = _load_module("academic_diagrams_guard", "skills/plot-diagram/scripts/academic_diagrams.py")
+        rendered = ad.render_math_inline("frozen_numbers.json & audit_paper.py with x_t and y_{1:T}")
+        self.assertIn("frozen_numbers.json", rendered)
+        self.assertIn("audit_paper.py", rendered)
+        self.assertIn("x<sub>t</sub>", rendered)
+        self.assertIn("y<sub>1:T</sub>", rendered)
+
     def test_doctor_json_output(self):
         """doctor.py --json must always emit valid structured JSON without crashing."""
         res = subprocess.run(

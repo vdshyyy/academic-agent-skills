@@ -507,11 +507,18 @@ def _km_curve(times: np.ndarray, events: np.ndarray):
             cen_t.append(float(ut))
             cen_s.append(surv)
         n_risk -= (d_i + c_i)
+    if len(t_s) > 0 and float(t_s[-1]) > t_out[-1]:
+        t_out.append(float(t_s[-1]))
+        s_out.append(surv)
+        lo_out.append(lo_out[-1])
+        hi_out.append(hi_out[-1])
     return (np.array(t_out), np.array(s_out), np.array(lo_out), np.array(hi_out), np.array(cen_t), np.array(cen_s))
 
 
 def _asymptotic_logrank(t1: np.ndarray, e1: np.ndarray, t2: np.ndarray, e2: np.ndarray) -> Tuple[float, float]:
     all_t = np.unique(np.concatenate([t1[e1 == 1], t2[e2 == 1]]))
+    if len(all_t) == 0:
+        return float("nan"), float("nan")
     o1, ex1, var = 0.0, 0.0, 0.0
     for ut in all_t:
         n1, n2 = float(np.sum(t1 >= ut)), float(np.sum(t2 >= ut))
@@ -524,7 +531,9 @@ def _asymptotic_logrank(t1: np.ndarray, e1: np.ndarray, t2: np.ndarray, e2: np.n
         o1 += d1
         ex1 += n1 * d / n
         var += (n1 * n2 * d * (n - d)) / (n ** 2 * (n - 1.0))
-    chi2 = (o1 - ex1) ** 2 / max(var, 1e-12)
+    if var <= 1e-12:
+        return float("nan"), float("nan")
+    chi2 = (o1 - ex1) ** 2 / var
     return chi2, float(stats.chi2.sf(chi2, df=1))
 
 
@@ -560,9 +569,13 @@ def cmd_km(args) -> Dict:
 
     if len(grp_arrays) == 2:
         chi2_v, p_lr = _asymptotic_logrank(grp_arrays[0][1], grp_arrays[0][2], grp_arrays[1][1], grp_arrays[1][2])
+        if math.isfinite(chi2_v) and math.isfinite(p_lr):
+            lr_txt = f"Asymptotic Log-rank χ² = {chi2_v:.2f}, {_fmt_p_short(p_lr)}"
+        else:
+            lr_txt = "Asymptotic Log-rank: 无有效事件（不可估计）"
         ax.text(
             0.03, 0.08,
-            f"Asymptotic Log-rank χ² = {chi2_v:.2f}, {_fmt_p_short(p_lr)}\n竖线为删失；阴影为 95% Greenwood CI",
+            f"{lr_txt}\n竖线为删失；阴影为 95% Greenwood CI",
             transform=ax.transAxes, fontsize=8.2, color=tok["ink_primary"],
             bbox=dict(boxstyle="round,pad=0.35", facecolor=tok["panel"], edgecolor=tok["grid"], lw=0.8),
         )

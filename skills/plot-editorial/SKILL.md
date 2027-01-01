@@ -51,7 +51,7 @@ description: >-
 plot-editorial/
 ├── SKILL.md                          # 本规范与选型入口
 ├── references/
-│   └── pitfalls_and_qa.md            # 融合 dsh 的避坑红线、字体规范与 10 项读图清单
+│   └── pitfalls_and_qa.md            # 避坑红线、字体规范与 12 项读图清单
 ├── styles/
 │   ├── editorial_white.mplstyle      # 默认：纯白 #FFFFFF（Word 报告 / 学术论文）
 │   ├── editorial_warm.mplstyle       # 暖米白 #FAF6F0（PPT / 博客 / 杂志插页卡片）
@@ -64,7 +64,6 @@ plot-editorial/
 │   ├── 03_ranking_diff/
 │   ├── 04_heatmap_polar/
 │   └── 05_distribution_uncertainty/
-├── demo_outputs/                     # 全量模板渲染样图与三皮肤对比图
 └── showcase_gallery.html             # 含“模拟纯白 Word 纸面实测区”的本地交互画廊
 ```
 
@@ -137,7 +136,7 @@ report = ev.save_editorial_fig(
 
 > **外挂库渐进增强策略**：核心组件在未安装任何第三方外挂时即可 100% 离线跑通；若环境中已安装 `highlight-text`、`drawarrow`、`adjustText`、`pypalettes`，对应函数会自动无缝调用它们提升表现力，未安装时优雅降级为纯 Matplotlib 实现。
 
-### Step 4：执行程序自检与多模态读图闭环（吸收自 `dsh`）
+### Step 4：执行程序自检与多模态读图闭环
 1. **程序自检**：`save_editorial_fig(..., run_qa=True)` 自动调用 `audit_figure(fig)`，双通道（`warnings` + `logging`）拦截缺字方框（判 `FAIL`）、文字越界裁切（`WARN`）与相邻刻度重叠（`WARN`）。
 2. **多模态读图终检**：必须实际打开导出的 PNG，逐项核对 `references/pitfalls_and_qa.md` 中的 **12 项读图清单**，尤其严查以下红线：
    - **定义域刻度合法性**：当为显著性括号或注释扩展 `ylim` 时，必须手动截断 `yticks`，禁止显示超出物理/统计定义域的非法刻度（如百分比 > 100% 或概率 < 0）。
