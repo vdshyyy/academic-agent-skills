@@ -1,10 +1,10 @@
 ---
 name: office-ppt-tpl
 description: >-
-  用 21 套内置中文 PPT 模板（或用户自带的 .pptx）生成成品演示文稿：只替换文字、不动原设计的排版/配色/字号，
+  对用户自带的精美 .pptx 模板（或结合配套 21 套版式参考索引）生成成品演示文稿：只替换文字、不动原设计的排版/配色/字号，
   带出框检测与同级标题字号一致校验。适用于需要**现成精美版式**的场合——工作汇报、年终总结、述职竞聘、
   开题答辩、商务提案、教学课件、数据可视化。
-  Use when the user wants a polished deck from a ready-made template, or brings their own .pptx and wants
+  Use when the user brings their own .pptx template (or obtains a ready-made template) and wants
   text replaced without breaking the layout.
   **不用于**需要完全自由拼版的场合（例如"每段代码配一张结果图"的技术答辩）——那种用 `office-ppt-free`。
 ---
@@ -15,63 +15,35 @@ description: >-
 
 ---
 
-## 本机环境（先读这条，覆盖下面所有默认假设）
+## 运行环境与双引擎渲染（先读！）
 
-| 项 | 状态 | 怎么处理 |
+| 项 | 要求 | 说明 |
 |---|---|---|
-| 联网自动更新 | 本机访问 GitHub 不稳定 | **跳过** `scripts/apply_update.py`，直接用本地已解压的模板 |
-| Python | `python`（3.11） | 命令里的 `python3` 一律换成 `python` |
-| python-pptx + pymupdf | **已就绪** | 构建与渲染全链路正常 |
-| Microsoft PowerPoint（Office 16 COM） | **已就绪（静默无弹窗）** | `scripts/render_slides.py` 已改造为直连本机 PowerPoint COM → PDF → `pymupdf` 逐页切高清 PNG，**不依赖 LibreOffice / pdftoppm**，交付前务必逐页目检 |
+| Python | Python 3.10+（`python` / `python3`） | 需 `python-pptx`、`pymupdf`（缺失时 `pip install python-pptx pymupdf`） |
+| PPT 渲染引擎 | **Windows + Microsoft PowerPoint**：默认走原生 COM 静默导出 PDF + `pymupdf` 切页 PNG；**macOS / Linux 或无 PowerPoint**：自动回退 LibreOffice (`soffice --headless`) | 交付前务必用 `scripts/render_slides.py` 逐页渲染 PNG 目检 |
+| `.pptx` 模板说明 | 开源仓库仅附 21 套中文版式参考索引（`templates/INDEX.md` 与各 `intro.md`），**不含二进制 `.pptx`**（见 [`NOTICE.md`](./NOTICE.md)） | **模式 B（用户自带 `.pptx`）开箱即用**；若在本地放入自定义/自购 `.pptx` 到 `templates/<slug>/template.pptx`，先跑 `scripts/compute_capacity.py` 生成 `detail.json` 即可走模式 A |
 
-**本机完整闭环主路径：**
+**标准闭环主路径：**
 
-```powershell
-# 1) 生成成品 pptx
-python scripts/build_pptx.py templates/<slug>/template.pptx edits.json out/final.pptx --detail templates/<slug>/detail.json
+```bash
+# 1) 生成成品 pptx（若已有 detail.json 可加 --detail 参数开启容量提示）
+python scripts/build_pptx.py path/to/template.pptx edits.json out/final.pptx
 
-# 2) 本机 PowerPoint COM 静默逐页渲染成 PNG（144 DPI = 1920×1080），随后用 read_file 目检
+# 2) 静默逐页渲染成 PNG（144 DPI = 1920×1080），随后用 read_file 目检
 python scripts/render_slides.py out/final.pptx out/renders --dpi 144
 ```
 
 ---
 
-## 关于自动更新（本机跳过）
-
-原版要求每次启用先跑 `python3 scripts/apply_update.py` 从 GitHub 拉更新。
-**本机网络访问 GitHub 不稳定，这一步跳过**，直接使用已安装的本地版本。
-如果以后网络稳定了、想手动检查更新，再跑 `python scripts/check_update.py` 看一眼即可。
-
----
-
-> **⚠️ 非商业使用**：本 Skill 与其内置 PPT 模板**仅供个人学习和研究**，**严禁用于任何商业用途**（含商业演示、销售、培训分发、客户提案、企业内部以营利为目的的使用等）。模板素材来自第三方设计师作品，二次商用需要获取原作者授权。
+> **⚠️ 非商业使用**：若另行获取上游第三方设计师 PPT 模板素材，**仅供个人学习和研究**，**严禁用于任何商业用途**（详见 [`NOTICE.md`](./NOTICE.md)）。用户自有版权的 `.pptx` 模板不受此限。
 
 ## 何时使用本 Skill
 
 当用户的需求满足下列任何一项就调用本 Skill：
 
-- 需要"做一份 PPT / 演示文稿 / 幻灯片"，无论是工作汇报、年终总结、季度复盘、项目提案、述职竞聘、教学课件、开题答辩、读书报告……
-- 用户给了文字大纲或一段描述，希望"做成 PPT"
-- 用户拿来一份 .pptx 文件，希望"按这个模板做一份新的"
-- 用户希望"调整 / 编辑 PPT 的某些文字"，且要求"不破坏排版"
-- 用户希望对比多个 PPT 模板，选一个合适的
-
-## 更新机制说明
-
-完整的更新工具有两个脚本：
-
-| 脚本 | 干嘛 | 何时用 |
-|---|---|---|
-| `scripts/apply_update.py` | **检查 + 应用**（一步到位） | **每次启用 Skill 第一件事**（见顶部红框） |
-| `scripts/check_update.py` | 仅检查、不应用，列出会变的文件 | 当你只想预览改了什么、不想立即更新时 |
-
-如果只想先看变化再决定要不要升级：
-
-```bash
-python3 scripts/check_update.py     # 列出 added / modified / removed
-```
-
-`updates.json` 的 `update_source` 已配置为 `git+https://github.com/GordenSun/GordenPPTSkill.git#main`，开箱即用，无需修改。
+- 用户提供了一份 `.pptx` 模板文件，希望「按这个模板做一份新的」或「只换文字、不破坏原排版」
+- 需要做工作汇报、年终总结、季度复盘、项目提案、述职竞聘、教学课件、开题答辩等依赖精美现成版式的演示文稿
+- 用户希望参考 21 套版式索引（`templates/INDEX.md`）确定视觉风格，再结合本地 `.pptx` 或模式 C 极简原创生成
 
 ## 三种模式
 
@@ -177,20 +149,15 @@ python3 scripts/render_slides.py out/final.pptx out/renders --dpi 144
 ## 目录结构
 
 ```
-GordenPPTSkill/
+office-ppt-tpl/
 ├── SKILL.md               ← 本文件
 ├── VERSION                ← 当前版本号
-├── CHANGELOG.md           ← 人类可读变更日志
-├── updates.json           ← 机器可读版本增量索引
-├── manifest.json          ← 所有文件的 sha256 与版本归属
-├── README.md              ← 仓库概览（用户阅读）
+├── NOTICE.md              ← 模板素材非商业使用声明
+├── README.md              ← 概览说明
 ├── scripts/
 │   ├── build_pptx.py          # 按 edits.json 选页 + 换字 → 输出 pptx（含出框检测）
-│   ├── render_slides.py       # pptx → PDF → 每页 PNG（预览/自检）
-│   ├── compute_capacity.py    # 由 template.pptx 计算每个 slot 的容量字段（数据准备）
-│   ├── check_update.py        # 检查远端是否有更新
-│   ├── apply_update.py        # 增量更新本地文件
-│   └── build_manifest.py      # 重建 manifest.json
+│   ├── render_slides.py       # pptx → PDF → 每页 PNG（Windows PowerPoint COM / LibreOffice 双引擎）
+│   └── compute_capacity.py    # 由用户本地 template.pptx 计算各 slot 容量字段（按需生成 detail.json）
 ├── references/
 │   ├── workflow.md
 │   ├── pptx-edit-schema.md
@@ -198,12 +165,9 @@ GordenPPTSkill/
 │   ├── chart-editing.md
 │   └── original-design-guide.md
 └── templates/
-    ├── INDEX.md
+    ├── INDEX.md               # 21 套中文版式风格速查目录
     └── <slug>/
-        ├── template.pptx
-        ├── intro.md       # 高度浓缩简介
-        ├── detail.json    # 详细页面 / slot 数据（含容量字段 + type_scale）
-        └── preview.png    # 4 页 2×2 拼接预览图
+        └── intro.md           # 风格与页型简介（用户可自行放入 template.pptx 并用 compute_capacity.py 生成 detail.json）
 ```
 
 ## 关键脚本一句话说明
@@ -212,10 +176,7 @@ GordenPPTSkill/
 |---|---|
 | `build_pptx.py` | 按 `edits.json`（选页 + 文字替换）从模板生成最终 pptx；带出框检测，`--strict` 时出框拒绝保存 |
 | `render_slides.py` | 把任意 pptx 渲染成每页一张 PNG（Windows 自动走本机 PowerPoint COM 静默导 PDF + `pymupdf` 切图；非 Windows 回退 LibreOffice），用于预览 / 自检 |
-| `compute_capacity.py` | 由 template.pptx 算出每个 slot 的 `chars_per_line/max_lines/max_chars` 等容量字段（自带模板已算好，仅在加新模板时需要） |
-| `check_update.py` | 对比本地 VERSION 和远端 updates.json，告诉你要不要更新 |
-| `apply_update.py` | 按 updates.json 的 delta 列表只下载变动文件 |
-| `build_manifest.py` | 重新计算 manifest.json |
+| `compute_capacity.py` | 由本地 `template.pptx` 算出每个 slot 的 `chars_per_line/max_lines/max_chars` 等容量字段 |
 
 ## 字体说明
 

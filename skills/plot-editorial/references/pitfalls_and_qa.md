@@ -1,6 +1,6 @@
 # 杂志风统计可视化避坑红线与视觉质检清单
 
-> 融合自 `dsh`（`math-shared/tools/figure/`、`math-coder`、`modelviz-skill`、`office-ppt-free`）并针对现代杂志风（Editorial）与纯 Python / Matplotlib 生态重新校准。
+> 综合科研出版与现代杂志风（Editorial）避坑实践，针对纯 Python / Matplotlib 生态校准，与 `viz-shared` 及 `plot-inspector` 保持口径一致。
 
 ---
 

@@ -41,7 +41,7 @@ description: 数模竞赛论文写作专用阶段：根据题目、建模分析�
 
 1. 用户提供的当届官方模板和规则。
 2. 从目标竞赛官方网站取得的当届模板和规则。
-3. Word 分支以 `references/论文模板.docx` 和 `../math-shared/tools/docx/scripts/paper_format.py` 为无官方模板时的构建基线；LaTeX 分支以 `../math-shared/tools/latex/assets/templates/` 为构建基线。两者均不得声称替代当届官方文件。
+3. Word 分支以 `references/论文模板.docx` 和 `../math-shared/scripts/paper_tools/paper_format.py` 为无官方模板时的构建基线；LaTeX 分支以 `../math-shared/tools/latex/assets/templates/` 为构建基线。两者均不得声称替代当届官方文件。
 
 在生成前明确竞赛名称、届次、语言和官方规则来源。官方结构、页型、页边距、摘要页、页数、编号和提交格式均以当届规则为准。
 
@@ -56,7 +56,7 @@ description: 数模竞赛论文写作专用阶段：根据题目、建模分析�
 3. 在开始长篇正文和双格式排版前，派发独立质检 Subagent 执行 `W1` 证据大纲门禁；未返回 `PASS` 不得先写后补。
 4. 按官方结构写完整正文，引用由双引擎搜索结果和原始出版页面核验。
 5. 默认先确定同一份正文、数据、图表和参考文献，再生成 Word；用户显式要求 LaTeX 时同时生成 LaTeX，禁止两份论文出现不同结论。
-6. **Word 排版与原生渲染直接调用 `office-word` skill**（`../office-word/SKILL.md`）：使用原生 OMML 公式、三线表与标准学术排版生成 `完整论文.docx`（必要时结合 `../math-shared/tools/docx/scripts/paper_format.py` 核对竞赛格式规则）；插入 `plot-diagram` 生成的总体框架图或伪代码框时，优先按满版芯宽 **`14.8–15.2 cm`** 插入，**严禁设 `8.5–9.5 cm` 过小 `max_h_cm` 把大图压窄糊字**（纵向框架图 `max_h_cm` 放宽至 `14.5–17.5 cm`）。完成导出后**必须调用 `../office-word/scripts/word_render.py`** 走本机 Microsoft Word 16 COM 刷新目录/题注/页码域、导出 PDF 并渲染逐页 PNG 做视觉目检（彻底替代本机未安装的 LibreOffice）。LaTeX（可选）使用 `../math-shared/tools/latex/SKILL.md` 复制官方模板、填充源码并真实编译 PDF。
+6. **Word 排版与原生渲染直接调用 `office-word` skill**（`../office-word/SKILL.md`）：使用原生 OMML 公式、三线表与标准学术排版生成 `完整论文.docx`（必要时结合 `../math-shared/scripts/paper_tools/paper_format.py` 核对竞赛格式规则）；插入 `plot-diagram` 生成的总体框架图或伪代码框时，优先按满版芯宽 **`14.8–15.2 cm`** 插入，**严禁设 `8.5–9.5 cm` 过小 `max_h_cm` 把大图压窄糊字**（纵向框架图 `max_h_cm` 放宽至 `14.5–17.5 cm`）。完成导出后**必须调用 `../office-word/scripts/word_render.py`**（Windows 装有 Word 时默认走原生 COM 刷新目录/题注/页码域；非 Windows 或无 Word 时自动优雅降级 LibreOffice）导出 PDF 并渲染逐页 PNG 做视觉目检。LaTeX（可选）使用 `../math-shared/tools/latex/SKILL.md` 复制官方模板、填充源码并真实编译 PDF。
 7. 正文撰写全程遵守 `references/去AI味与美赛规范.md`（消除空洞 AI 腔与机械排比；美赛论文补齐模型命名与 1 页 Memo/Letter）。首次生成完整且满足已知硬约束的论文和支撑材料后，保存为独立的 Checkpoint V1；后续优化在新版本上进行，不得原地覆盖唯一可提交版本。条件允许时记录文件清单和 SHA-256。
 8. 检查 Word 的结构、篇幅、公式、图表、全部子问题覆盖、编号引用、参考文献、Markdown 格式残留和实际渲染页数。用户显式要求 LaTeX 时，还必须消除编译错误及未解析的引用，核对权威资源—源码—PDF 哈希、PDF 总页数、正文页数、附录边界、字体嵌入、空白页、页面尺寸和图片 DPI；所有预警必须修正，或根据当届官方规则记录明确覆盖理由后才能继续。
 9. 在安全时间内完成受控优化并复验为 Checkpoint V2；到达内部冻结时间后停止非必要修改，完成最终导出、完整性与合规检查，并提醒用户为上传和提交确认预留时间。
@@ -80,10 +80,10 @@ description: 数模竞赛论文写作专用阶段：根据题目、建模分析�
 交付 Word 时依次运行（先用 `office-word` 原生 Word COM 刷新域并导出 PDF/PNG 获取真实渲染页数，再过竞赛格式与扫雷）：
 
 ```powershell
-python "<SKILLS_DIR>\office-word\scripts\word_render.py" "<PROJECT_ROOT>/完整论文.docx" --out-dir "<PROJECT_ROOT>/_qa_pages" --save-updated
-python "<SKILL_ROOT>/tools/docx/scripts/paper_format.py" validate "<PROJECT_ROOT>/完整论文.docx" --contest cumcm --rendered-pages <DOCX实际渲染页数>
-python "<SKILL_ROOT>/tools/docx/scripts/office/validate.py" "<PROJECT_ROOT>/完整论文.docx"
-python "<SKILLS_DIR>\math-reviewer\scripts\audit_paper.py" "<PROJECT_ROOT>/完整论文.docx" --numbers "<PROJECT_ROOT>/results/frozen_numbers.json"
+python "<SKILLS_DIR>/office-word/scripts/word_render.py" "<PROJECT_ROOT>/完整论文.docx" --out-dir "<PROJECT_ROOT>/_qa_pages" --save-updated
+python "<SKILL_ROOT>/scripts/paper_tools/paper_format.py" validate "<PROJECT_ROOT>/完整论文.docx" --contest cumcm --rendered-pages <DOCX实际渲染页数>
+python "<SKILLS_DIR>/office-word/scripts/office/validate.py" "<PROJECT_ROOT>/完整论文.docx"
+python "<SKILLS_DIR>/math-reviewer/scripts/audit_paper.py" "<PROJECT_ROOT>/完整论文.docx" --numbers "<PROJECT_ROOT>/results/frozen_numbers.json"
 ```
 
 注意：`office-word` 构建脚本（`new_doc.js` / `convert_paper.js`）默认在 OMML 公式解析报错时直接中止；若使用 `word_render.py --save-updated` 刷新域，须在终检前复查并清理 Word COM 写入的 `lastModifiedBy` 匿名元数据。交付 LaTeX 时依次运行：

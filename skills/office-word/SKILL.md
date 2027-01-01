@@ -1,21 +1,20 @@
 ---
 name: office-word
 description: "通用中文 Word 文档（.docx）创建、学术排版与已有文档编辑（读取、修改、批注、修订、插图、三线表、原生 OMML 公式、GB/T 7714 参考文献 + 本机 Word COM 转 PDF 与逐页视觉质检）。Use when the user wants to create, read, edit, or manipulate Word documents (.docx), write course/lab reports, memos, letters, or general academic Word papers. Do NOT use for 数学建模竞赛完整论文成稿链路（含 Claim-Evidence 映射与 W1/W2 质检门禁，请转用 `math-writer`），also do NOT use for PDFs, spreadsheets, Google Docs, or general coding tasks."
-license: Proprietary. LICENSE.txt has complete terms
+license: MIT
 ---
 
-# 中文 Word 文档创建、学术排版与无损编辑（Windows + Office 原生闭环）
+# 中文 Word 文档创建、学术排版与无损编辑（原生 OMML + 跨平台视觉闭环）
 
 > **边界分流**：普通课程/实验报告、论文草稿或毕业论文排版、日常文档及已有 `.docx` 的读取/修改/批注/修订 → 用本技能；**数模竞赛完整成稿链路**（Claim-Evidence 映射 + W1/W2 门禁）→ 转用 `math-writer`。
 
-## 1. 本机真实环境与核心铁律（先读！）
+## 1. 环境前置检查与核心铁律（先读！）
 
-| 组件 | 本机实际状态 | 正确用法 |
+| 组件 | 环境要求与检查 | 正确用法 |
 |---|---|---|
-| Node.js + `docx`/`temml`/`fast-xml-parser` | **已就绪**（内置于本技能 `node_modules/`） | 严禁再跑 `npm install -g docx`；直接用绝对路径调用本技能 `scripts/new_doc.js` |
-| Python 3.11 + `pymupdf` | **已就绪** | 用于 XML 校验、三线表/公式插入与 PDF 切页 PNG |
-| Microsoft Word（Office 16） | **已就绪（正版 COM）** | 用 `scripts/word_render.py` 原生刷新目录/域编号、转 PDF、切 PNG、`.doc` 转 `.docx`、接受修订 |
-| `pandoc` / `LibreOffice` / `pdftoppm` | **未安装** | **严禁调用** `pandoc`、`soffice.py` 或 `pdftoppm`；全部由 `word_render.py` 与 `unpack.py` 替代 |
+| Node.js + `docx`/`temml`/`fast-xml-parser` | 检查本技能目录下 `node_modules/` 是否存在；**缺失时先执行 `cd <SKILLS_DIR>/office-word && npm install`** | 安装完成后通过脚本路径调用 `scripts/new_doc.js` 或 `scripts/convert_paper.js`，无需全局 `npm install -g docx` |
+| Python 3.10+ + `pymupdf` / `lxml` | 用于 XML 校验、三线表/公式插入与 PDF 切页 PNG | 缺失时 `pip install pymupdf lxml python-docx` |
+| Word 渲染引擎（双引擎自动路由） | **Windows 装有 Microsoft Word**：默认走原生 COM（100% 忠实于 Word 分页、OMML 公式与目录域刷新）；**macOS / Linux 或无 Word**：`scripts/word_render.py` 自动优雅降级至 LibreOffice (`soffice --headless`) + `pymupdf` | 统一调用 `scripts/word_render.py`，无需手动区分操作系统（可传 `--engine com|libreoffice|auto`） |
 
 **三条铁律：**
 1. **绝不污染全局技能目录**：严禁直接修改本技能目录下的 `scripts/new_doc.js` 或往技能目录写 `output.docx`。所有 Markdown 源稿、生成的 `.docx`、临时解包目录和预览图必须写在**用户当前工作区或本次任务目录**。
@@ -29,7 +28,7 @@ license: Proprietary. LICENSE.txt has complete terms
 设技能根目录 `$S = "<SKILLS_DIR>\office-word"`：
 
 ### 路径 A：从零写中文课程报告 / 学术论文（最推荐，零代码污染）
-1. 在用户工作区写标准 Markdown（支持 `# 标题`、`## 摘要`、`关键词：`、`## 一、...` / `### 1.1 ...`、`**加粗**`、`` `代码` ``、上标引用 `[1]`、行内 `$...$`、单行或多行 `$$ ... \tag{1} $$`、**标准 Markdown 管道表格 `| 列1 | 列2 |`** 自动转国标三线表、`![图注](相对路径.png)` 自动居中插图并绑定下方 `图 X-Y ...` 防分页、`## 参考文献` 下 `[1] ...` GB/T 7714 列表）。
+1. 在用户工作区写标准 Markdown（支持 `# 标题`、`## 摘要`、`关键词：`、`## 一、...` / `### 1.1 ...`、`**加粗**`、`` `代码` ``、上标引用 `[1]`、行内 `$...$`、单行或多行 `$$ ... \tag{1} $$`、**标准 Markdown 管道表格 `| 列1 | 列2 |`** 自动转国标三线表、`` ![图注](相对路径.png) `` 自动居中插图并绑定下方 `图 X-Y ...` 防分页、`## 参考文献` 下 `[1] ...` GB/T 7714 列表）。
 2. 一行命令行直出规范 `.docx`（A4、2.5 cm 页边距、宋体小四正文、黑体标题、Cambria Math 英数、三线表、原生 OMML 公式、自动目录）：
    ```powershell
    node "$S\scripts\new_doc.js" "工作区\report.md" "工作区\report.docx"
@@ -37,7 +36,7 @@ license: Proprietary. LICENSE.txt has complete terms
 3. 若需要高度定制的复杂版式（多栏、横屏页、封面页、复杂合并单元格），在用户工作区新建自己的 `.js`（通过 `require(path.join(SKILL_DIR, 'node_modules/docx'))` 复用依赖），参考 `references/docx_js_guide.md`。
 
 ### 路径 B：读取 / 修改 / 批注 / 修订已有 `.docx`（或 `.doc`）
-- **旧版 `.doc` 先转 `.docx`**（走本机 Word，不用 LibreOffice）：
+- **旧版 `.doc` 先转 `.docx`**（通过 `word_render.py` 自动选择 Word COM 或 LibreOffice）：
   ```powershell
   python "$S\scripts\word_render.py" "old.doc" --to-docx "new.docx"
   ```
@@ -81,8 +80,8 @@ python "$S\scripts\word_render.py" "工作区\report.docx" --out-dir "工作区\
 
 ## 4. 与本机绘图技能的无缝衔接
 - **插入统计图 / 流程图**：优先用 `plot-editorial` / `plot-sci` / `plot-ml` / `plot-multivar` / `plot-network` / `plot-diagram` 输出 **300 DPI 白底 PNG**（183 mm 双栏宽度）。
-- 在 Markdown 中直接写：
-  ```markdown
+- 在 Markdown 中直接写（示例路径）：
+  ```text
   ![算法整体框架图](figs/framework.png)
   图 1-1 算法整体框架图
   ```

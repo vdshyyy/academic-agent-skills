@@ -184,23 +184,26 @@ git clone https://github.com/vdshyyy/academic-agent-skills.git
 
 > **关于路径占位符**：部分命令示例中的 `<SKILLS_DIR>` 请替换为你本地的 skills 根目录路径；若使用 Mathematica（`plot-wolfram`）或独立优化求解虚拟环境（`<SOLVER_VENV_PYTHON>`），按各自 `SKILL.md` 说明填入本机路径即可。
 
-### 2. 推荐 Python 依赖（Python 3.11+）
+### 2. 推荐依赖安装与一键体检（Python 3.10+ & Node.js 18+）
 ```bash
-# 基础科研、统计、绘图与 Office 核心依赖
+# 1) 基础科研、统计、绘图与 Office 核心依赖
 pip install numpy pandas scipy statsmodels pingouin matplotlib seaborn scikit-learn networkx pillow pymupdf python-docx python-pptx lxml openpyxl xlsxwriter tabulate pyyaml
 
-# 可选：现代凸优化、混合整数规划与符号计算（推荐装于独立 venv）
+# 2) 可选：现代凸优化、混合整数规划与符号计算（推荐装于独立 venv）
 pip install cvxpy highspy sympy
+
+# 3) office-word 原生 OMML 公式与 docx 生成依赖（首次克隆必跑）
+cd skills/office-word && npm install && cd ../..
+
+# 4) 一键体检全部环境与渲染引擎（零外部依赖）
+python doctor.py
 ```
-- **HTML/SVG 高清渲染**（`plot-diagram`）：调用本机已安装的 Chrome 或 Microsoft Edge 无头模式，无需额外安装浏览器驱动。
-- **Word / PPT 原生转 PDF 与视觉目检**（`office-word` / `office-ppt-*`）：在 Windows 上通过原生 Microsoft Office COM 驱动（免装 LibreOffice）。
+- **HTML/SVG 高清渲染**（`plot-diagram`）：自动调用本机已安装的 Chrome 或 Microsoft Edge 无头模式，无需额外安装浏览器驱动。
+- **Word / PPT 跨平台转 PDF 与视觉目检**（`office-word` / `office-ppt-*`）：Windows 装有 Microsoft Office 时优先走原生 COM 引擎（100% 忠实于 Office 分页与 OMML 渲染）；macOS / Linux 或未装 Office 时自动降级至 LibreOffice (`soffice --headless`) + `pymupdf`。
 
 ---
 
 ## 三、许可与致谢（License & Attribution）
 
-- 本仓库原创整理、整合脚本、视觉引擎与写作/评审工作流采用 **MIT License**（见根目录 [`LICENSE`](LICENSE)）。
-- 部分子 Skill 吸收并重构自优秀开源项目，均完整保留原许可与致谢文件：
-  - `stat-test`（统计分析方法参考自 MIT 协议的 `K-Dense-AI/scientific-agent-skills`）
-  - `office-ppt-tpl`（脚本代码 MIT 协议自 `GordenSun`；其 `templates/` 下 21 套中文 PPT 模板受 [`skills/office-ppt-tpl/NOTICE.md`](skills/office-ppt-tpl/NOTICE.md) 非商用声明约束，仅限个人学习研究，禁止商用）
-  - `office-word` / `math-shared` 内部工具链遵循各自子目录内 `LICENSE.txt` 协议声明
+- 本仓库采用标准 **MIT License**（见根目录 [`LICENSE`](LICENSE)）。
+- 各子 Skill 吸收并重构自优秀开源组件，完整归属与素材限制说明详见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。

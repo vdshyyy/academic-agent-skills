@@ -20,7 +20,7 @@ description: >-
 
 ## 二、审校基线（只读核对）
 
-- 用户审美锁死线：`<USER_VISUAL_TASTE_MD>`
+- 仓库内置默认视觉基线：`../viz-shared/visual_taste.md`（如用户有个人定制基线文件可按需覆盖）
 - 统计避坑细则（E1–E19）：`../plot-editorial/references/pitfalls_and_qa.md`
 - 底层机械预警对齐：`../viz-shared/viz_core.py`（`NONZERO_BAR_BASELINE` / `LARGE_AMBER_FILL` / `RAINBOW_BAR_COLORS` / `TEXT_OVERLAP`）
 

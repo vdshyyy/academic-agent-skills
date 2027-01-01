@@ -11,23 +11,24 @@ description: 仅在 Python/matplotlib 难以绘制或容易画错、效果差的
 
 ---
 
-## 一、本机配置（必读，不设就报错）
+## 一、环境配置与避坑指南（必读，不设易报错）
 
-### 三个坑
+### 三个常见坑
 
 | 坑 | 现象 | 处理 |
 |---|---|---|
-| 注册表路径失效 | 注册表记 `E:\学习工具\`，实际在 `<PATH_TO_MATHEMATICA>` | 用下面的固定路径 |
-| 内核路径未配置 | `A wolfram.exe location could not be determined` | 设 `WOLFRAMSCRIPT_KERNELPATH` |
-| **路径含空格** | `Failed to open file at path: C:\...\Deepseek`（被截断） | 脚本与输出放**无空格目录** |
+| 注册表内核路径失效 | 系统注册表指向旧目录，实际安装路径在 `<PATH_TO_MATHEMATICA>` | 手动设置下方 `WOLFRAMSCRIPT_KERNELPATH` |
+| 内核路径未配置 | `A wolfram.exe location could not be determined` | 设 `WOLFRAMSCRIPT_KERNELPATH` 指向 `wolfram.exe` / `WolframKernel` |
+| **路径含空格** | `Failed to open file at path: ...`（被截断） | 脚本与输出放**无空格目录**（如系统临时目录或 `<ASCII_TEMP_DIR>`） |
 
-`Documents\My Project\`、`Program Files\` 都含空格。**放 `%TEMP%` 或 `<ASCII_TEMP_DIR>\` 下**。
+`Documents/My Project/`、`Program Files/` 都含空格。**建议放无空格纯 ASCII 临时目录（记作 `<ASCII_TEMP_DIR>`）下**。
 
-### 固定调用方式
+### 通用调用方式
 
 ```powershell
+# Windows PowerShell 示例（macOS/Linux 用 export WOLFRAMSCRIPT_KERNELPATH=...）
 $env:WOLFRAMSCRIPT_KERNELPATH = '<PATH_TO_MATHEMATICA>/wolfram.exe'
-wolframscript -file "<ASCII_TEMP_DIR>\plot.wls"
+wolframscript -file "<ASCII_TEMP_DIR>/plot.wls"
 ```
 
 Wolfram 脚本后缀 `.wls`，UTF-8 无 BOM 保存。
@@ -37,9 +38,10 @@ Wolfram 脚本后缀 `.wls`，UTF-8 无 BOM 保存。
 内核启动一次 2–4 秒，**一个脚本画完所有图**，不要一个图调一次：
 
 ```mathematica
+outDir = "<ASCII_TEMP_DIR>/";
 plots = <| "p1" -> Plot[Sin[x], {x, 0, 6 Pi}],
            "p2" -> Plot3D[x^2 + y^2, {x, -2, 2}, {y, -2, 2}] |>;
-Do[Export["C:/wl/" <> k <> ".png", v, ImageResolution -> 220], {k, Keys[plots]}, {v, {plots[k]}}];
+Do[Export[outDir <> k <> ".png", v, ImageResolution -> 220], {k, Keys[plots]}, {v, {plots[k]}}];
 ```
 
 ---
@@ -73,7 +75,7 @@ paperStyle = {
 导出：
 
 ```mathematica
-Export["C:/wl/fig.png", p, ImageResolution -> 220]   (* 700px 宽 × 220dpi ≈ 2139px *)
+Export["<ASCII_TEMP_DIR>/fig.png", p, ImageResolution -> 220]   (* 700px 宽 × 220dpi ≈ 2139px *)
 ```
 
 | 参数 | 建议值 | 说明 |
@@ -226,7 +228,7 @@ p = Plot[{Sin[x] Exp[-x/3], Exp[-x/3], -Exp[-x/3]}, {x, 0, 12},
    GridLines -> Automatic, GridLinesStyle -> Directive[GrayLevel[0.92]],
    ImageSize -> 700, BaseStyle -> {FontFamily -> "Times", FontSize -> 12}];
 
-Export["C:/wl/demo.png", p, ImageResolution -> 220];
+Export["<ASCII_TEMP_DIR>/demo.png", p, ImageResolution -> 220];
 Print["ok"];
 ```
 

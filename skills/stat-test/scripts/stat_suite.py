@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 stat_suite.py — 端到端统计推断、假设诊断、效应量与论文级中文汇报 CLI
-基于本机已装栈：pingouin 0.7 + statsmodels 0.15 + scipy 1.16 + pandas/numpy（零新依赖）。
+基于通用开源栈：pingouin + statsmodels + scipy + pandas/numpy（零私有依赖）。
 
 子命令:
   compare2 : 两组独立比较（前提诊断 + 预指定 Welch t + 有符号 Cohen's d & 95% CI + Mann-Whitney 对照 + BF10）

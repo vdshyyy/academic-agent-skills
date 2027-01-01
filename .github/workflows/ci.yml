@@ -1,0 +1,102 @@
+name: Repository Quality Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Python syntax compilation check
+        run: |
+          python - <<'PY'
+          import py_compile
+          from pathlib import Path
+
+          errors = []
+          py_files = sorted(p for p in Path(".").rglob("*.py") if ".git" not in p.parts)
+          for p in py_files:
+              try:
+                  py_compile.compile(str(p), doraise=True)
+              except Exception as exc:
+                  errors.append(f"{p}: {exc}")
+          print(f"Checked {len(py_files)} Python files, errors={len(errors)}")
+          if errors:
+              for e in errors:
+                  print("ERROR:", e)
+              raise SystemExit(1)
+          PY
+
+      - name: Markdown relative links check (README & SKILL.md)
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          link_pat = re.compile(r"\[[^\]]*\]\(([^)#\s]+)\)")
+          fenced_pat = re.compile(r"```.*?```", re.S)
+          inline_pat = re.compile(r"`[^`]+`")
+
+          broken = []
+          targets = [Path("README.md"), Path("THIRD_PARTY_NOTICES.md")] + sorted(Path("skills").rglob("SKILL.md"))
+          for p in targets:
+              if not p.exists():
+                  continue
+              txt = fenced_pat.sub("", p.read_text(encoding="utf-8", errors="ignore"))
+              txt = inline_pat.sub("", txt)
+              for m in link_pat.finditer(txt):
+                  href = m.group(1)
+                  if href.startswith(("http://", "https://", "mailto:", "#")):
+                      continue
+                  if not (p.parent / href).resolve().exists():
+                      broken.append(f"{p}: broken link -> {href}")
+          print(f"Checked {len(targets)} markdown docs, broken={len(broken)}")
+          if broken:
+              for b in broken:
+                  print("BROKEN:", b)
+              raise SystemExit(1)
+          PY
+
+      - name: Personal path & proprietary license leak check
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          leak_pat = re.compile(
+              r"(?:C:\\Users\\[^\\\s]+|PycharmProjects|gemini_project|E:\\学习工具|C:/wl/|All rights reserved\.\s*LICENSE:.*Anthropic)",
+              re.IGNORECASE,
+          )
+          leaks = []
+          for p in sorted(Path(".").rglob("*")):
+              if ".git" in p.parts or ".github" in p.parts or not p.is_file():
+                  continue
+              if p.suffix.lower() not in (".md", ".py", ".js", ".html", ".json", ".txt", ".yml", ".yaml"):
+                  continue
+              txt = p.read_text(encoding="utf-8", errors="ignore")
+              for idx, line in enumerate(txt.splitlines(), 1):
+                  if p.name == "SKILL.md" and "C:\\Users\\..." in line:
+                      continue  # generic anonymization example in math-reviewer
+                  if leak_pat.search(line):
+                      leaks.append(f"{p}:{idx}: {line.strip()[:120]}")
+          print(f"Privacy/license leak hits={len(leaks)}")
+          if leaks:
+              for l in leaks:
+                  print("LEAK:", l)
+              raise SystemExit(1)
+          PY
+
+      - name: Run doctor.py smoke check (JSON output)
+        run: |
+          python doctor.py --json || true

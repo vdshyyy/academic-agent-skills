@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """
-word_render.py — Native Microsoft Word (Windows COM via late-bound cscript/IDispatch) + PyMuPDF bridge.
+word_render.py — Cross-platform Word (.docx/.doc) renderer & converter (Windows Word COM primary + LibreOffice fallback) + PyMuPDF bridge.
 
-Replaces LibreOffice (`soffice`) and `pdftoppm` on Windows machines with Microsoft Office installed:
-  1. Refresh all Word dynamic fields (TOC, page numbers, SEQ figure/table numbers, cross-refs)
-  2. Export .docx -> crisp native .pdf (100% faithful to Microsoft Word pagination & OMML math)
-  3. Render every PDF page to PNG via PyMuPDF (`pymupdf`) for mandatory visual QA
-  4. Optionally convert legacy .doc -> .docx (`--to-docx`) or accept all tracked changes (`--accept-changes`)
-
-Uses pure late-bound IDispatch COM via `cscript //NoLogo` (UTF-16LE script for full Chinese path support),
-which completely avoids .NET PIA TypeLib mismatch errors (TYPE_E_CANTLOADLIBRARY) and needs zero extra
-Python packages beyond `pymupdf`. Always closes its isolated Word instance cleanly.
+Rendering engine selection (`--engine auto|com|libreoffice`):
+  1. Primary (Windows with Microsoft Word installed): Native late-bound Word COM (`cscript //NoLogo //U`)
+     - Refreshes all dynamic fields (TOC, page numbers, SEQ figure/table numbers, cross-refs)
+     - Exports 100% faithful native PDF (pagination & OMML math identical to desktop Word)
+     - Supports `--save-updated`, `--to-docx`, and `--accept-changes`
+  2. Cross-platform fallback (macOS / Linux, or Windows without Word): LibreOffice (`soffice --headless`)
+     - Exports `.docx` -> `.pdf` (and `.doc` -> `.docx` via `--to-docx`)
+  3. PDF -> per-page PNGs via PyMuPDF (`pymupdf`) for mandatory visual QA.
 
 Usage:
   python scripts/word_render.py report.docx --out-dir preview/ --dpi 150 --save-updated
+  python scripts/word_render.py report.docx --out-dir preview/ --engine libreoffice
   python scripts/word_render.py legacy.doc  --to-docx converted.docx
   python scripts/word_render.py redlined.docx --accept-changes clean.docx
 """
@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import platform
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,6 +32,44 @@ from typing import List
 
 def _vbs_str(s: str) -> str:
     return '"' + s.replace('"', '""') + '"'
+
+
+def _has_windows_word_com() -> bool:
+    if platform.system() != "Windows" or not shutil.which("cscript"):
+        return False
+    try:
+        res = subprocess.run(
+            ["reg", "query", r"HKCR\Word.Application"],
+            capture_output=True,
+            timeout=5,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def _find_soffice() -> str | None:
+    return shutil.which("soffice") or shutil.which("libreoffice")
+
+
+def _resolve_engine(requested: str) -> str:
+    if requested == "com":
+        if not _has_windows_word_com():
+            raise RuntimeError("Requested --engine com, but Microsoft Word COM is unavailable on this host.")
+        return "com"
+    if requested == "libreoffice":
+        if not _find_soffice():
+            raise RuntimeError("Requested --engine libreoffice, but `soffice`/`libreoffice` was not found on PATH.")
+        return "libreoffice"
+    # auto
+    if _has_windows_word_com():
+        return "com"
+    if _find_soffice():
+        return "libreoffice"
+    raise RuntimeError(
+        "No Word renderer found: neither Microsoft Word COM (Windows) nor LibreOffice (`soffice`) is available. "
+        "Install Microsoft Office (Windows) or LibreOffice (`soffice`) to enable PDF/PNG visual QA."
+    )
 
 
 def _run_vbs(script: str, timeout: int = 120) -> str:
@@ -45,7 +85,6 @@ def _run_vbs(script: str, timeout: int = 120) -> str:
             capture_output=True,
             timeout=timeout,
         )
-        # cscript //U outputs UTF-16LE
         try:
             stdout = res.stdout.decode("utf-16-le", errors="replace").strip()
             stderr = res.stderr.decode("utf-16-le", errors="replace").strip()
@@ -62,7 +101,7 @@ def _run_vbs(script: str, timeout: int = 120) -> str:
             pass
 
 
-def word_export_pdf(
+def word_export_pdf_com(
     docx_path: Path,
     pdf_path: Path,
     *,
@@ -140,14 +179,98 @@ WScript.Echo "PAGES=" & pages
                 pass
     if not pdf_path.is_file():
         raise RuntimeError(f"Word exited cleanly but PDF was not created: {pdf_path}\nOutput: {out}")
-    return {"pdf": str(pdf_path), "word_pages": pages}
+    return {"pdf": str(pdf_path), "word_pages": pages, "engine": "com"}
 
 
-def word_convert_doc_to_docx(doc_path: Path, out_docx: Path) -> str:
-    """Convert legacy .doc to .docx via native Word COM (wdFormatXMLDocument = 16)."""
+def word_export_pdf_libreoffice(docx_path: Path, pdf_path: Path, timeout: int = 120) -> dict:
+    """Fallback cross-platform export via LibreOffice headless (`soffice --headless --convert-to pdf`)."""
+    soffice = _find_soffice()
+    if not soffice:
+        raise RuntimeError("LibreOffice (`soffice`) not found on PATH.")
+    pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="lo_word_") as tmp_dir:
+        res = subprocess.run(
+            [
+                soffice,
+                "--headless",
+                "--nologo",
+                "--nofirststartwizard",
+                "--convert-to",
+                "pdf",
+                "--outdir",
+                tmp_dir,
+                str(docx_path.resolve()),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+        if res.returncode != 0:
+            raise RuntimeError(f"LibreOffice PDF conversion failed (exit {res.returncode}):\n{res.stdout}\n{res.stderr}".strip())
+        produced = Path(tmp_dir) / f"{docx_path.stem}.pdf"
+        if not produced.is_file():
+            pdfs = list(Path(tmp_dir).glob("*.pdf"))
+            if not pdfs:
+                raise RuntimeError(f"LibreOffice produced no PDF for {docx_path}")
+            produced = pdfs[0]
+        shutil.copy2(produced, pdf_path)
+
+    pages = None
+    try:
+        import pymupdf
+
+        with pymupdf.open(str(pdf_path)) as doc:
+            pages = len(doc)
+    except Exception:
+        pass
+    return {"pdf": str(pdf_path), "word_pages": pages, "engine": "libreoffice"}
+
+
+def word_export_pdf(
+    docx_path: Path,
+    pdf_path: Path,
+    *,
+    update_fields: bool = True,
+    save_updated: bool = False,
+    engine: str = "auto",
+) -> dict:
+    resolved = _resolve_engine(engine)
+    if resolved == "com":
+        return word_export_pdf_com(
+            docx_path,
+            pdf_path,
+            update_fields=update_fields,
+            save_updated=save_updated,
+        )
+    return word_export_pdf_libreoffice(docx_path, pdf_path)
+
+
+def word_convert_doc_to_docx(doc_path: Path, out_docx: Path, engine: str = "auto") -> str:
+    """Convert legacy .doc to .docx via native Word COM or LibreOffice fallback."""
+    resolved = _resolve_engine(engine)
+    out_docx.parent.mkdir(parents=True, exist_ok=True)
+    if resolved == "libreoffice":
+        soffice = _find_soffice()
+        with tempfile.TemporaryDirectory(prefix="lo_doc2docx_") as tmp_dir:
+            res = subprocess.run(
+                [soffice, "--headless", "--nologo", "--convert-to", "docx", "--outdir", tmp_dir, str(doc_path.resolve())],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            if res.returncode != 0:
+                raise RuntimeError(f"LibreOffice .doc -> .docx failed: {res.stderr or res.stdout}")
+            produced = Path(tmp_dir) / f"{doc_path.stem}.docx"
+            if not produced.is_file():
+                candidates = list(Path(tmp_dir).glob("*.docx"))
+                if not candidates:
+                    raise RuntimeError(f"LibreOffice produced no .docx for {doc_path}")
+                produced = candidates[0]
+            shutil.copy2(produced, out_docx)
+        return str(out_docx)
+
     in_abs = str(doc_path.resolve())
     out_abs = str(out_docx.resolve())
-    out_docx.parent.mkdir(parents=True, exist_ok=True)
     vbs = f"""
 Option Explicit
 On Error Resume Next
@@ -177,7 +300,9 @@ WScript.Echo "OK"
 
 
 def word_accept_changes(in_docx: Path, out_docx: Path) -> str:
-    """Accept all tracked changes via native Word COM and save clean copy."""
+    """Accept all tracked changes via native Windows Word COM and save clean copy."""
+    if not _has_windows_word_com():
+        raise RuntimeError("--accept-changes requires Microsoft Word COM on Windows.")
     in_abs = str(in_docx.resolve())
     out_abs = str(out_docx.resolve())
     out_docx.parent.mkdir(parents=True, exist_ok=True)
@@ -232,16 +357,18 @@ def pdf_to_pngs(pdf_path: Path, out_dir: Path, dpi: int = 150) -> List[str]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Native Windows Word COM + PyMuPDF renderer & converter.")
+    ap = argparse.ArgumentParser(description="Cross-platform Word COM / LibreOffice + PyMuPDF renderer & converter.")
     ap.add_argument("input", help="Input .docx (or .doc with --to-docx)")
     ap.add_argument("--out-dir", default=None, help="Output directory for PDF and page_XX.png previews")
     ap.add_argument("--pdf", default=None, help="Optional explicit PDF output path")
     ap.add_argument("--dpi", type=int, default=150, help="PNG render DPI (default 150)")
+    ap.add_argument("--engine", choices=["auto", "com", "libreoffice"], default="auto",
+                    help="Rendering backend: auto (Windows Word COM -> LibreOffice fallback), com, or libreoffice")
     ap.add_argument("--no-png", action="store_true", help="Export PDF only, skip PNG rendering")
-    ap.add_argument("--no-update-fields", action="store_true", help="Skip TOC/SEQ/field refresh before export")
-    ap.add_argument("--save-updated", action="store_true", help="Save refreshed TOC/page fields back into the .docx")
+    ap.add_argument("--no-update-fields", action="store_true", help="Skip TOC/SEQ/field refresh before export (COM only)")
+    ap.add_argument("--save-updated", action="store_true", help="Save refreshed TOC/page fields back into the .docx (COM only)")
     ap.add_argument("--to-docx", default=None, help="Convert legacy .doc to this .docx path and exit")
-    ap.add_argument("--accept-changes", default=None, help="Accept all tracked changes and save to this .docx path")
+    ap.add_argument("--accept-changes", default=None, help="Accept all tracked changes and save to this .docx path (COM only)")
     args = ap.parse_args()
 
     in_path = Path(args.input).resolve()
@@ -250,7 +377,7 @@ def main() -> None:
         sys.exit(1)
 
     if args.to_docx:
-        out = word_convert_doc_to_docx(in_path, Path(args.to_docx))
+        out = word_convert_doc_to_docx(in_path, Path(args.to_docx), engine=args.engine)
         print(json.dumps({"ok": True, "action": "to_docx", "output": out}, ensure_ascii=False))
         return
 
@@ -268,15 +395,17 @@ def main() -> None:
         pdf_path,
         update_fields=not args.no_update_fields,
         save_updated=args.save_updated,
+        engine=args.engine,
     )
     pngs = [] if args.no_png else pdf_to_pngs(pdf_path, out_dir, dpi=args.dpi)
     print(json.dumps({
         "ok": True,
+        "engine": res["engine"],
         "docx": str(in_path),
         "pdf": res["pdf"],
         "pages": len(pngs) if pngs else res["word_pages"],
         "pngs": pngs,
-        "fields_saved": args.save_updated,
+        "fields_saved": bool(args.save_updated and res["engine"] == "com"),
     }, ensure_ascii=False, indent=2))
 
 

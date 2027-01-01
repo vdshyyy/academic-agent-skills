@@ -25,8 +25,8 @@
 | 查具体算法 | `算法索引.md`，再读取一个匹配的 `../assets/*.md` |
 | Python/MATLAB 实现 | `roles/编程手/references/工作流程.md` |
 | MATLAB 工具箱与出图 | `roles/编程手/references/MATLAB规范.md` |
-| 可视化 | `../tools/figure/SKILL.md` |
-| 图型选择与科研绘图避坑 | `../tools/figure/references/chart-types/chart_selection.md` |
+| 科研绘图与审美避坑 | `../../plot-editorial/SKILL.md` 与 `../../plot-editorial/references/pitfalls_and_qa.md` |
+| 独立视觉终检 | `../../plot-inspector/SKILL.md` |
 | Subagent 调度与阶段质检 | `Subagent调度.md` |
 | 真实竞赛、截止时间与最终提交 | `交付与截止时间协议.md` |
 | 论文结构 | `roles/论文手/references/章节模板.md` |
@@ -37,11 +37,10 @@
 
 | 工具 | 入口 |
 |---|---|
-| 科研可视化 | `../tools/figure/SKILL.md` |
+| 科研可视化与流程图 | `../../plot-editorial/SKILL.md` / `../../plot-sci/SKILL.md` / `../../plot-ml/SKILL.md` / `../../plot-diagram/SKILL.md` |
+| 独立视觉审校 | `../../plot-inspector/SKILL.md` |
 | 双引擎论文搜索 | `../tools/paper_search/SKILL.md` |
-| PDF | `../tools/pdf/SKILL.md` |
-| Excel | `../tools/xlsx/SKILL.md` |
-| DOCX | `../tools/docx/SKILL.md` |
+| Word 原生排版与校验 | `../../office-word/SKILL.md` 与 `../scripts/paper_tools/paper_format.py` |
 | LaTeX | `../tools/latex/SKILL.md` |
 
 外部论文只在确有需要时搜索和读取，并保留来源。
