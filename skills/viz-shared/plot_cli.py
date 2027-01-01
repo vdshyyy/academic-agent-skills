@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-plot_cli.py — Unified Real-Data CLI for the 8 Highest-Frequency Academic Charts.
+plot_cli.py — Unified Real-Data CLI for the 12 Highest-Frequency Academic Charts.
 
 Directly consumes real CSV/Excel/Parquet tables (and optional `stat_suite.py --json-out`
 structured JSON) without copying or editing demo templates. Shares `viz_core.py` palettes,
@@ -372,6 +372,8 @@ def cmd_scatter_reg(args) -> Dict:
     df, x, y = df.loc[ok].reset_index(drop=True), x[ok], y[ok]
     if len(x) < 3:
         raise SystemExit("scatter-reg 至少需要 3 个有效观测点")
+    if float(np.ptp(x)) == 0.0:
+        raise SystemExit("scatter-reg 自变量 x 为常量（方差为 0），无法拟合线性回归")
 
     ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.5)
     C, MK, tok = ctx["colors"], ctx["markers"], ctx["tokens"]
@@ -622,6 +624,8 @@ def cmd_roc_pr(args) -> Dict:
     y_true = df[args.y_true].to_numpy(dtype=int)
     if set(np.unique(y_true)) - {0, 1}:
         raise SystemExit("roc-pr 的 --y-true 列必须为二分类 0/1")
+    if len(np.unique(y_true)) < 2:
+        raise SystemExit("roc-pr 的 --y-true 仅含单一类别，无法计算 ROC/PR 曲线与 AUC")
 
     ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.0)
     C, LS, tok = ctx["colors"], ctx["linestyles"], ctx["tokens"]
@@ -1108,26 +1112,36 @@ def cmd_grouped_bar(args) -> Dict:
         for xname in x_cats:
             mask = (df_x == xname) & (df_h == hname) if df_h is not None else (df_x == xname)
             arr = df.loc[mask, args.value].to_numpy(dtype=float)
-            means.append(float(np.mean(arr)) if len(arr) else 0.0)
-            errs.append(_err_val(arr))
+            if len(arr) > 0:
+                means.append(float(np.mean(arr)))
+                errs.append(_err_val(arr))
+            else:
+                # Never fabricate a 0.00 bar for missing (x, hue) combinations!
+                means.append(float("nan"))
+                errs.append(float("nan"))
         offs = x_idx + (hi - (nh - 1) / 2.0) * bar_w
         col = C[hi % len(C)]
-        ax.bar(
-            offs, means, width=bar_w * 0.90, color=col, alpha=0.88,
-            edgecolor=tok["ink_primary"], linewidth=0.55,
-            yerr=errs, capsize=3.2, error_kw=dict(ecolor=tok["ink_primary"], lw=1.0),
-            label=hname if args.hue else None, zorder=3,
-        )
-        for xi_p, mv, ev in zip(offs, means, errs):
-            top = mv + ev if mv >= 0 else mv - ev
-            all_tops.append(max(mv + ev, 0.0))
-            all_bots.append(min(mv - ev, 0.0))
-            if nx * nh <= 16:
-                ax.text(
-                    xi_p, top + (0.025 * max(abs(mv), 1.0) if mv >= 0 else -0.04 * max(abs(mv), 1.0)),
-                    f"{mv:.2f}", ha="center", va="bottom" if mv >= 0 else "top",
-                    fontsize=7.6, color=tok["ink_primary"],
-                )
+        valid_idx = [i for i, mv in enumerate(means) if math.isfinite(mv)]
+        if valid_idx:
+            v_offs = [offs[i] for i in valid_idx]
+            v_means = [means[i] for i in valid_idx]
+            v_errs = [errs[i] for i in valid_idx]
+            ax.bar(
+                v_offs, v_means, width=bar_w * 0.90, color=col, alpha=0.88,
+                edgecolor=tok["ink_primary"], linewidth=0.55,
+                yerr=v_errs, capsize=3.2, error_kw=dict(ecolor=tok["ink_primary"], lw=1.0),
+                label=hname if args.hue else None, zorder=3,
+            )
+            for xi_p, mv, ev in zip(v_offs, v_means, v_errs):
+                top = mv + ev if mv >= 0 else mv - ev
+                all_tops.append(max(mv + ev, 0.0))
+                all_bots.append(min(mv - ev, 0.0))
+                if nx * nh <= 16:
+                    ax.text(
+                        xi_p, top + (0.025 * max(abs(mv), 1.0) if mv >= 0 else -0.04 * max(abs(mv), 1.0)),
+                        f"{mv:.2f}", ha="center", va="bottom" if mv >= 0 else "top",
+                        fontsize=7.6, color=tok["ink_primary"],
+                    )
 
     y_hi = max(all_tops) * 1.18 if all_tops and max(all_tops) > 0 else 1.0
     y_lo = min(all_bots) * 1.18 if all_bots and min(all_bots) < 0 else 0.0

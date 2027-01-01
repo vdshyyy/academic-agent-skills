@@ -77,7 +77,7 @@ def build_figure(out_stem: Path) -> dict:
             )
 
     ax_hm.set_xticks(range(k))
-    ax_hm.set_xticklabels(features, rotation=38, ha="right", fontsize=7.6)
+    ax_hm.set_xticklabels(features, rotation=52, ha="right", fontsize=7.0)
     ax_hm.set_yticks(range(k))
     ax_hm.set_yticklabels(features, fontsize=7.8, fontweight="bold")
     ax_hm.tick_params(length=0, pad=4)

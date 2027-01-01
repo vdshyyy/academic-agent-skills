@@ -119,6 +119,7 @@ def run_checks() -> Dict[str, Any]:
         ("docx", "python-docx"),
         ("pptx", "python-pptx"),
         ("lxml", "lxml"),
+        ("defusedxml", "defusedxml"),
         ("openpyxl", "openpyxl"),
     ]
     missing_core = [pip_name for mod, pip_name in core_pkgs if not _has_module(mod)]

@@ -131,19 +131,19 @@ def clean_dataframe(
             dd = mr.detect_date_column(s)
             if dd is not None and not dd["is_native"]:
                 non_na_mask = s.notna()
-                norm_txt = s[non_na_mask].astype(str).map(
-                    lambda v: v.replace("年", "-").replace("月", "-").replace("日", "").replace(".", "/")
-                )
+                norm_txt = s[non_na_mask].astype(str).map(mr.normalize_date_text)
                 parsed_dt = pd.to_datetime(norm_txt, errors="coerce", format="mixed")
                 bad = parsed_dt.isna()
                 fail_count = int(bad.sum())
                 if fail_count:
                     fail_samples = list(s[non_na_mask][bad].astype(str).unique()[:3])
-                # Warn on future dates (do NOT silently drop!)
+                # Warn on future dates (tz-safe; do NOT silently drop!)
                 today_lim = pd.Timestamp(datetime.now() + timedelta(days=1))
-                fut_cnt = int((parsed_dt.dropna() > today_lim).sum())
+                ok_dt_raw = parsed_dt.dropna()
+                ok_dt_naive = mr.strip_tz_naive(ok_dt_raw)
+                fut_cnt = int((ok_dt_naive > today_lim).sum())
                 formatted = pd.Series(np.nan, index=df.index, dtype="object")
-                ok_dt = parsed_dt.dropna()
+                ok_dt = ok_dt_raw
                 ok_idx = ok_dt.index
                 has_time = bool(
                     len(ok_dt) > 0
@@ -209,7 +209,7 @@ def clean_dataframe(
                             s = df[col]
 
         # Numeric sentinels -> NaN
-        if pd.api.types.is_numeric_dtype(s):
+        if mr.is_real_numeric(s):
             targets = list(sentinels or [])
             if auto_sentinels:
                 for sv, _ in mr.detect_numeric_sentinels(s):
@@ -276,7 +276,7 @@ def clean_dataframe(
     if impute_numeric in ("median", "mean"):
         imp_cols = []
         for c in df.columns:
-            if pd.api.types.is_numeric_dtype(df[c]) and not c.endswith("_was_missing") and df[c].isna().any():
+            if mr.is_real_numeric(df[c]) and not c.endswith("_was_missing") and df[c].isna().any():
                 val = float(df[c].median() if impute_numeric == "median" else df[c].mean())
                 df[c] = df[c].fillna(val)
                 imp_cols.append(f"`{c}`={val:.3g}")
@@ -286,7 +286,7 @@ def clean_dataframe(
     if impute_categorical == "mode":
         imp_cats = []
         for c in df.columns:
-            if not pd.api.types.is_numeric_dtype(df[c]) and df[c].isna().any():
+            if not mr.is_real_numeric(df[c]) and df[c].isna().any():
                 m = df[c].mode(dropna=True)
                 if not m.empty:
                     df[c] = df[c].fillna(m.iloc[0])
@@ -296,7 +296,7 @@ def clean_dataframe(
 
     lo_q, hi_q = winsor_limits
     for wc in (winsorize_cols or []):
-        if wc in df.columns and pd.api.types.is_numeric_dtype(df[wc]):
+        if wc in df.columns and mr.is_real_numeric(df[wc]):
             v = df[wc].dropna()
             if len(v) >= 10:
                 lo_v, hi_v = float(v.quantile(lo_q)), float(v.quantile(hi_q))

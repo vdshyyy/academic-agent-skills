@@ -41,12 +41,14 @@ def load(path: Path, sheet: str | None) -> pd.DataFrame:
 
 
 def is_scale_like(s: pd.Series) -> bool:
-    """判断是不是李克特量表那种有序分类（3-7 个互斥档位）"""
-    if pd.api.types.is_numeric_dtype(s):
+    """判断是不是李克特量表那种有序分类（3-7 个含明显顺序词的互斥档位）"""
+    if pd.api.types.is_numeric_dtype(s) or pd.api.types.is_bool_dtype(s):
         return False
+    import re
     vals = s.dropna().astype(str)
     n = vals.nunique()
-    return 3 <= n <= 7 and vals.isin(list(vals.unique())).all()
+    hint = re.compile(r"(非常|比较|一般|不太|完全|同意|满意|经常|偶尔|从不|总是|几乎|极高|较高|中等|较低|极低|strongly|agree|disagree|neutral|often|never|always)", re.I)
+    return 3 <= n <= 7 and any(hint.search(u) for u in vals.unique())
 
 
 def summarize(df: pd.DataFrame, name: str) -> str:
@@ -123,7 +125,7 @@ def summarize(df: pd.DataFrame, name: str) -> str:
     out.append("\n## 下一步")
     out.append("- 要体检完整报告（含缺失机制与脏格式），用 `python scripts/make_report.py <数据>`")
     out.append("- 要可控两层清洗并留痕，用 `python scripts/clean_data.py <数据>`")
-    out.append("- 要出图，用 `plot-editorial` / `plot-sci` / `plot-ml` / `plot-multivar` / `plot-network`（数据图）或 `wolfram-plot`（解析数学图）")
+    out.append("- 要出图，用 `plot-editorial` / `plot-sci` / `plot-ml` / `plot-multivar` / `plot-network`（数据图）或 `plot-wolfram`（解析数学图）")
     return "\n".join(out)
 
 

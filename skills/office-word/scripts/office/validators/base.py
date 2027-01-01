@@ -9,6 +9,72 @@ import defusedxml.minidom
 import lxml.etree
 
 
+class _OfflineDublinCoreResolver(lxml.etree.Resolver):
+    """Offline fallback for dublincore.org XSD imports in opc-coreProperties.xsd."""
+
+    _XML_XSD = (
+        '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" '
+        'targetNamespace="http://www.w3.org/XML/1998/namespace">'
+        '<xs:attribute name="lang" type="xs:string"/>'
+        '<xs:attribute name="space" type="xs:NCName"/>'
+        '<xs:attribute name="base" type="xs:anyURI"/>'
+        '</xs:schema>'
+    )
+    _DC_XSD = (
+        '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" '
+        'targetNamespace="http://purl.org/dc/elements/1.1/" '
+        'xmlns:dc="http://purl.org/dc/elements/1.1/" elementFormDefault="qualified">'
+        '<xs:import namespace="http://www.w3.org/XML/1998/namespace" '
+        'schemaLocation="http://www.w3.org/2001/03/xml.xsd"/>'
+        '<xs:complexType name="SimpleLiteral" mixed="true">'
+        '<xs:sequence><xs:any processContents="lax" minOccurs="0" maxOccurs="0"/></xs:sequence>'
+        '<xs:attribute ref="xml:lang" use="optional"/>'
+        '</xs:complexType>'
+        '<xs:element name="title" type="dc:SimpleLiteral"/>'
+        '<xs:element name="creator" type="dc:SimpleLiteral"/>'
+        '<xs:element name="subject" type="dc:SimpleLiteral"/>'
+        '<xs:element name="description" type="dc:SimpleLiteral"/>'
+        '<xs:element name="publisher" type="dc:SimpleLiteral"/>'
+        '<xs:element name="contributor" type="dc:SimpleLiteral"/>'
+        '<xs:element name="date" type="dc:SimpleLiteral"/>'
+        '<xs:element name="type" type="dc:SimpleLiteral"/>'
+        '<xs:element name="format" type="dc:SimpleLiteral"/>'
+        '<xs:element name="identifier" type="dc:SimpleLiteral"/>'
+        '<xs:element name="source" type="dc:SimpleLiteral"/>'
+        '<xs:element name="language" type="dc:SimpleLiteral"/>'
+        '<xs:element name="relation" type="dc:SimpleLiteral"/>'
+        '<xs:element name="coverage" type="dc:SimpleLiteral"/>'
+        '<xs:element name="rights" type="dc:SimpleLiteral"/>'
+        '</xs:schema>'
+    )
+    _DCTERMS_XSD = (
+        '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" '
+        'targetNamespace="http://purl.org/dc/terms/" '
+        'xmlns:dcterms="http://purl.org/dc/terms/" elementFormDefault="qualified">'
+        '<xs:complexType name="SimpleLiteral" mixed="true">'
+        '<xs:sequence><xs:any processContents="lax" minOccurs="0" maxOccurs="0"/></xs:sequence>'
+        '<xs:anyAttribute namespace="##any" processContents="lax"/>'
+        '</xs:complexType>'
+        '<xs:complexType name="W3CDTF" mixed="true">'
+        '<xs:complexContent><xs:extension base="dcterms:SimpleLiteral"/></xs:complexContent>'
+        '</xs:complexType>'
+        '<xs:element name="created" type="dcterms:SimpleLiteral"/>'
+        '<xs:element name="modified" type="dcterms:SimpleLiteral"/>'
+        '</xs:schema>'
+    )
+
+    def resolve(self, url, pubid, context):
+        if url:
+            if "dublincore.org/" in url:
+                if url.endswith("/dc.xsd"):
+                    return self.resolve_string(self._DC_XSD, context)
+                if url.endswith("/dcterms.xsd"):
+                    return self.resolve_string(self._DCTERMS_XSD, context)
+            if url.endswith("/xml.xsd") and "w3.org/" in url:
+                return self.resolve_string(self._XML_XSD, context)
+        return None
+
+
 class BaseSchemaValidator:
 
     IGNORED_VALIDATION_ERRORS = [
@@ -755,6 +821,7 @@ class BaseSchemaValidator:
         try:
             with open(schema_path, "rb") as xsd_file:
                 parser = lxml.etree.XMLParser()
+                parser.resolvers.add(_OfflineDublinCoreResolver())
                 xsd_doc = lxml.etree.parse(
                     xsd_file, parser=parser, base_url=str(schema_path)
                 )

@@ -584,7 +584,16 @@ class TestCoreSkillsLogic(unittest.TestCase):
                 "grp": ["A"] * 5 + ["B"] * 5 + ["C"] * 5,
                 "val": [10.0, 11.0, 12.0, 13.0, 14.0, 12.3, 13.3, 14.3, 15.3, 16.3, 11.0, 12.0, 13.0, 14.0, 15.0],
             }).to_csv(p_csv, index=False)
-            args = types.SimpleNamespace(input=str(p_csv), sheet=None, group="grp", value="val")
+            # Verify BOTH Games-Howell (default prespecified, df=8) and Tukey (--posthoc tukey, df=12) simultaneous 95% CIs
+            args_gh = types.SimpleNamespace(input=str(p_csv), sheet=None, group="grp", value="val")
+            _, pay_gh = ss._anova_core(args_gh)
+            ab_gh = next(r for r in pay_gh["posthoc"] if {r["A"], r["B"]} == {"A", "B"})
+            self.assertEqual(ab_gh["ci_type"], "simultaneous_studentized_range")
+            self.assertGreater(ab_gh["p_adj"], 0.05)
+            self.assertLess(ab_gh["diff_ci95"][0], 0.0)
+            self.assertGreater(ab_gh["diff_ci95"][1], 0.0)
+
+            args = types.SimpleNamespace(input=str(p_csv), sheet=None, group="grp", value="val", posthoc="tukey")
             _, payload = ss._anova_core(args)
             ab = next(r for r in payload["posthoc"] if {r["A"], r["B"]} == {"A", "B"})
             self.assertEqual(ab["ci_type"], "simultaneous_studentized_range")
@@ -950,6 +959,159 @@ class TestCoreSkillsLogic(unittest.TestCase):
         self.assertAlmostEqual(cc.vw_of("中文标题"), 4.0, places=3)
         self.assertAlmostEqual(cc.vw_of("中文AB12"), 4.0, places=3)
         self.assertAlmostEqual(cc.vw_of("AB"), 1.0, places=3)
+
+    def test_v311_redteam_clean_data_microseconds_tz_bool_and_sentinels(self):
+        """Red-team regression E1-E5: mixed microseconds never corrupted, tz/bool never crash, 30% -999 detected."""
+        try:
+            import pandas as pd
+        except ImportError:
+            self.skipTest("pandas not installed")
+
+        sc_scripts = str(REPO_ROOT / "skills/stat-clean/scripts")
+        if sc_scripts not in sys.path:
+            sys.path.insert(0, sc_scripts)
+        mr = _load_module("make_report_rt", "skills/stat-clean/scripts/make_report.py")
+        cd = _load_module("clean_data_rt", "skills/stat-clean/scripts/clean_data.py")
+
+        df_rt = pd.DataFrame({
+            "ts": ["2026-01-01 08:00:00", "2026-01-01 09:00:00.123456", "2026-01-01 10:00:00", "2026-01-01 11:00:00"] * 3,
+            "tz_dt": pd.date_range("2026-01-01", periods=12, freq="h", tz="UTC"),
+            "flag": [True, False] * 6,
+            "city": ["北京", "上海", "广州", "深圳"] * 3,
+            "sensor": [-999.0, -999.0, -999.0, -999.0, 21.0, 22.0, 23.0, 24.0, 25.0, 26.0, 27.0, 28.0],
+        })
+        # Must NOT crash on bool or UTC datetime; must detect 33% -999 sentinel; cities must NOT be scale
+        rep_md = mr.build(df_rt, "redteam")
+        self.assertIn("布尔", rep_md)
+        self.assertEqual(mr.classify(df_rt["city"]), "分类")
+        sents = mr.detect_numeric_sentinels(df_rt["sensor"])
+        self.assertTrue(any(val == -999.0 and cnt == 4 for val, cnt in sents), f"Missed 33% -999 sentinel: {sents}")
+
+        cleaned, _, _ = cd.clean_dataframe(df_rt, winsorize_cols=["flag"])
+        # E1: .123456 must NEVER become 12:34:56!
+        self.assertEqual(cleaned["ts"].iloc[1], "2026-01-01 09:00:00.123456")
+
+    def test_v311_redteam_stat_suite_regress_inf_power_and_plot_cli_guards(self):
+        """Red-team regression E6-E13: regress degenerates, compare2 Inf, power bounds, grouped-bar missing cell."""
+        try:
+            import types
+            import matplotlib  # noqa: F401
+            import numpy as np
+            import pandas as pd
+            import pingouin  # noqa: F401
+            import statsmodels  # noqa: F401
+        except ImportError:
+            self.skipTest("stat/plot stack not installed")
+
+        ss = _load_module("stat_suite_rt", "skills/stat-test/scripts/stat_suite.py")
+        cli = str(REPO_ROOT / "skills/viz-shared/plot_cli.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            # E6: collinear & exact-fit & n<=p+1 & bad string regress must degrade cleanly (inferable=False)
+            p_col = td / "col.csv"
+            pd.DataFrame({"y": [1, 2, 3, 4, 5, 6], "x1": [1, 2, 3, 4, 5, 6], "x2": [2, 4, 6, 8, 10, 12]}).to_csv(p_col, index=False)
+            _, pay_col = ss._regress_core(types.SimpleNamespace(input=str(p_col), sheet=None, y="y", x="x1,x2", ordered=False))
+            self.assertFalse(pay_col["inferable"])
+
+            p_perf = td / "perf.csv"
+            pd.DataFrame({"y": [3.0, 5.0, 7.0, 9.0, 11.0], "x1": [1.0, 2.0, 3.0, 4.0, 5.0]}).to_csv(p_perf, index=False)
+            _, pay_perf = ss._regress_core(types.SimpleNamespace(input=str(p_perf), sheet=None, y="y", x="x1", ordered=False))
+            self.assertFalse(pay_perf["inferable"])
+
+            # E7: compare2 with Inf & bad string must filter non-finite and remain consistent
+            p_inf = td / "inf.csv"
+            pd.DataFrame({"g": ["A"] * 5 + ["B"] * 5, "v": [1.0, 2.0, 3.0, np.inf, "bad", 5.0, 6.0, 7.0, 8.0, 9.0]}).to_csv(p_inf, index=False)
+            _, pay_inf = ss._compare2_core(types.SimpleNamespace(input=str(p_inf), sheet=None, group="g", value="v"))
+            self.assertTrue(pay_inf["welch"]["inferable"])
+            self.assertIsNotNone(pay_inf["welch"]["t"])
+
+            # E10: power invalid bounds must raise SystemExit cleanly
+            with self.assertRaises(SystemExit):
+                ss._power_core(types.SimpleNamespace(test="ttest", effect=0.0, n=None, groups=3, alpha=0.05, power=0.8))
+            with self.assertRaises(SystemExit):
+                ss._power_core(types.SimpleNamespace(test="ttest", effect=0.5, n=None, groups=3, alpha=1.2, power=0.8))
+
+            # E11: grouped-bar missing (M2, B) cell must NOT forge a 0.00 bar
+            p_gb = td / "gb_miss.csv"
+            pd.DataFrame({"m": ["M1", "M1", "M1", "M1", "M2", "M2"], "h": ["A", "A", "B", "B", "A", "A"], "v": [10, 12, 20, 22, 15, 17]}).to_csv(p_gb, index=False)
+            r_gb = subprocess.run([sys.executable, cli, "grouped-bar", "--csv", str(p_gb), "--x", "m", "--value", "v", "--hue", "h", "--out", str(td / "gb")], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r_gb.returncode, 0, r_gb.stderr)
+
+            # E12 & E13: roc-pr single class and scatter-reg constant x must exit non-zero cleanly
+            p_roc = td / "roc1.csv"
+            pd.DataFrame({"y": [0, 0, 0, 0, 0], "s": [0.1, 0.2, 0.3, 0.4, 0.5]}).to_csv(p_roc, index=False)
+            r_roc = subprocess.run([sys.executable, cli, "roc-pr", "--csv", str(p_roc), "--y-true", "y", "--score-cols", "s", "--out", str(td / "r1")], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r_roc.returncode, 0)
+
+            p_sc = td / "sc_const.csv"
+            pd.DataFrame({"x": [5, 5, 5, 5], "y": [1, 2, 3, 4]}).to_csv(p_sc, index=False)
+            r_sc = subprocess.run([sys.executable, cli, "scatter-reg", "--csv", str(p_sc), "--x", "x", "--y", "y", "--out", str(td / "sc")], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r_sc.returncode, 0)
+
+    def test_v311_redteam_audit_paper_inline_omml_units_and_numbering(self):
+        r"""Red-team regression E15-E21: inline OMML .docx passes audit, unit word-boundary, 900万元 conflict, 0.00037, 图1.1 & \min/\prod/\binom OMML."""
+        audit = _load_module("audit_paper_rt", "skills/math-reviewer/scripts/audit_paper.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            # E16: 'algorithm' must NOT satisfy unit='m'
+            fn_m = td / "fn_m.json"
+            fn_m.write_text(json.dumps({"paper_claims": {"d": {"value": 12.5, "unit": "m", "label": "距离", "context_keywords": ["distance"]}}}), encoding="utf-8")
+            p_m = td / "m.md"
+            p_m.write_text("The algorithm gives distance = 12.5 without unit.\nAI statement: none.", encoding="utf-8")
+            rep_m = audit.audit(str(p_m), contest="mcm", numbers_path=str(fn_m))
+            self.assertEqual(rep_m["status"], "FAIL")
+
+            # E17 & E18: '900 万元' MUST trigger conflict against '100 元'; '较基准 500 元' must NOT false-fail
+            fn_y = td / "fn_y.json"
+            fn_y.write_text(json.dumps({"paper_claims": {"c": {"value": 100, "unit": "元", "label": "对照组成本", "context_keywords": ["对照组成本"]}}}, ensure_ascii=False), encoding="utf-8")
+            p_wan = td / "wan.md"
+            p_wan.write_text("摘要中对照组成本为 900 万元，正文中对照组成本为 100 元。\nAI 使用声明：无。", encoding="utf-8")
+            self.assertEqual(audit.audit(str(p_wan), contest="cumcm", numbers_path=str(fn_y))["status"], "FAIL")
+            p_cmp = td / "cmp.md"
+            p_cmp.write_text("对照组成本较基准 500 元显著下降；具体测算中，对照组成本为 100 元。\nAI 使用声明：无。", encoding="utf-8")
+            self.assertEqual(audit.audit(str(p_cmp), contest="cumcm", numbers_path=str(fn_y))["status"], "PASS")
+
+            # E19: 0.00037 must NOT match '0.00'
+            fn_tiny = td / "fn_t.json"
+            fn_tiny.write_text(json.dumps({"paper_claims": {"e": {"value": 0.00037, "unit": "", "label": "残差", "context_keywords": ["残差"]}}}, ensure_ascii=False), encoding="utf-8")
+            p_tiny = td / "tiny.md"
+            p_tiny.write_text("模型残差为 0.00。\nAI 使用声明：无。", encoding="utf-8")
+            self.assertEqual(audit.audit(str(p_tiny), contest="cumcm", numbers_path=str(fn_tiny))["status"], "FAIL")
+
+            # E20: '试图 5 次' and hierarchical 图 1.1 / 2.1 / 4.1 must NOT false-fail
+            p_num = td / "num.md"
+            p_num.write_text("如图 1.1 所示，实验试图 5 次收敛；图 2.1 与图 4.1 给出结果。\nAI 使用声明：无。", encoding="utf-8")
+            self.assertEqual(audit.audit(str(p_num), contest="cumcm")["status"], "PASS")
+
+            # E15 & E21: Real Word .docx with inline OMML $95\%$ + \min_{x\in S} + \prod_{i=1}^n + \binom{n}{k}
+            ow_dir = REPO_ROOT / "skills/office-word"
+            if (ow_dir / "node_modules/docx").is_dir():
+                p_md = td / "inline.md"
+                p_md.write_text(
+                    "# 实测\n\n模型的准确率为 $95\\%$，召回率为 $80\\%$。\n\n"
+                    "$$ \\min_{x \\in S} f(x) + \\prod_{i=1}^{n} x_i + \\binom{n}{k} \\tag{1} $$\n\n"
+                    "AI 使用声明：本测试仅用于自动验证。\n",
+                    encoding="utf-8",
+                )
+                p_docx = td / "inline.docx"
+                r_doc = subprocess.run(["node", str(ow_dir / "scripts/new_doc.js"), str(p_md), str(p_docx)], capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(r_doc.returncode, 0, r_doc.stderr)
+                fn_inl = td / "fn_inl.json"
+                fn_inl.write_text(json.dumps({"paper_claims": {
+                    "acc": {"value": 95, "unit": "%", "label": "准确率", "context_keywords": ["准确率"]},
+                    "rec": {"value": 80, "unit": "%", "label": "召回率", "context_keywords": ["召回率"]},
+                }}, ensure_ascii=False), encoding="utf-8")
+                rep_inl = audit.audit(str(p_docx), contest="cumcm", numbers_path=str(fn_inl))
+                self.assertEqual(rep_inl["status"], "PASS", f"Inline OMML .docx false-failed audit_paper: {rep_inl}")
+                # E21: check OMML XML has sSub (for \min), sSubSup (for \prod), and noBar (for \binom)
+                import zipfile
+                with zipfile.ZipFile(p_docx) as zf:
+                    xml_str = zf.read("word/document.xml").decode("utf-8")
+                self.assertIn("m:sSub", xml_str)
+                self.assertIn("m:sSubSup", xml_str)
+                self.assertIn('m:val="noBar"', xml_str)
+                r_val = subprocess.run([sys.executable, str(ow_dir / "scripts/office/validate.py"), str(p_docx)], capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(r_val.returncode, 0, r_val.stdout + r_val.stderr)
 
     def test_doctor_json_output(self):
         """doctor.py --json must always emit valid structured JSON without crashing."""

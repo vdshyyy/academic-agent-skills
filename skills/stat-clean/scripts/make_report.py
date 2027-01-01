@@ -39,8 +39,27 @@ NUMERIC_SENTINELS = (-99999, -9999, -999, -99, 9999, 99999, 999999, 9999999, 999
 
 _NUM_CLEAN_RE = re.compile(r"^[\s¥￥$€£+−-]*\d{1,3}(?:,\d{3})*(?:\.\d+)?%?\s*$|^[\s¥￥$€£+−-]*\d+(?:\.\d+)?%?\s*$")
 _DATE_LIKE_RE = re.compile(
-    r"^\s*(?:\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?|\d{1,2}/\d{1,2}/\d{4})\s*$"
+    r"^\s*(?:\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?(?:[\sT]\d{1,2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?|\d{1,2}/\d{1,2}/\d{4})\s*$"
 )
+_LIKERT_HINT_RE = re.compile(r"(非常|比较|一般|不太|完全|同意|满意|经常|偶尔|从不|总是|几乎|极高|较高|中等|较低|极低|strongly|agree|disagree|neutral|often|never|always)", re.I)
+
+
+def is_real_numeric(s: pd.Series) -> bool:
+    """True for int/float numeric Series, explicitly excluding bool (pandas considers bool numeric!)."""
+    return bool(pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s))
+
+
+def normalize_date_text(val: str) -> str:
+    """Normalize Chinese/dot date separators WITHOUT mangling fractional seconds like .123456."""
+    s = str(val).replace("年", "-").replace("月", "-").replace("日", "")
+    return re.sub(r"(\d{4})\.(\d{1,2})\.(\d{1,2})", r"\1/\2/\3", s)
+
+
+def strip_tz_naive(dt_series: pd.Series) -> pd.Series:
+    """Convert timezone-aware datetime series to naive UTC for safe comparison against naive timestamps."""
+    if getattr(dt_series.dt, "tz", None) is not None:
+        return dt_series.dt.tz_convert("UTC").dt.tz_localize(None)
+    return dt_series
 
 
 # ---------------------------------------------------------------- 读取（UTF-8-SIG 优先，防 BOM 隐形字符）
@@ -86,21 +105,24 @@ def detect_text_pseudo_nulls(s: pd.Series) -> Tuple[int, List[str]]:
 
 
 def detect_numeric_sentinels(s: pd.Series) -> List[Tuple[float, int]]:
-    """检出数值列中疑似哨兵伪值（-999 / 9999 / 999999 等），避免拉爆均值和方差。"""
-    if not pd.api.types.is_numeric_dtype(s):
+    """检出数值列中疑似哨兵伪值（-999 / 9999 / 999999 等），耐受高比例（如 30%）污染不崩溃。"""
+    if not is_real_numeric(s):
         return []
     v = s.dropna()
     if len(v) < 8:
         return []
-    q1, q3 = float(v.quantile(0.25)), float(v.quantile(0.75))
-    iqr = max(q3 - q1, 1e-9)
-    med = float(v.median())
     found: List[Tuple[float, int]] = []
     for sent in NUMERIC_SENTINELS:
         cnt = int((v == sent).sum())
         if cnt == 0 or cnt == len(v):
             continue
-        # Only flag if sentinel lies far outside the bulk distribution (> 2.5*IQR from Q1/Q3 or extreme sign flip)
+        # Evaluate bulk distribution excluding the candidate sentinel itself (prevents 25%+ IQR breakdown)
+        bulk = v[v != sent]
+        if len(bulk) < 4:
+            continue
+        q1, q3 = float(bulk.quantile(0.25)), float(bulk.quantile(0.75))
+        iqr = max(q3 - q1, 1e-9)
+        med = float(bulk.median())
         far_lo = sent < q1 - 2.5 * iqr
         far_hi = sent > q3 + 2.5 * iqr
         if far_lo or far_hi or (sent <= -99 and med > 0 and q1 >= 0):
@@ -182,7 +204,7 @@ def detect_date_column(s: pd.Series) -> Optional[Dict]:
     """探测日期/时间列：检查混合格式、非法日期、异常未来日期。"""
     today_limit = pd.Timestamp(datetime.now() + timedelta(days=1))
     if pd.api.types.is_datetime64_any_dtype(s):
-        valid = s.dropna()
+        valid = strip_tz_naive(s.dropna())
         fut = int((valid > today_limit).sum())
         return {
             "is_native": True,
@@ -193,7 +215,7 @@ def detect_date_column(s: pd.Series) -> Optional[Dict]:
             "min_date": str(valid.min().date()) if not valid.empty else "-",
             "max_date": str(valid.max().date()) if not valid.empty else "-",
         }
-    if pd.api.types.is_numeric_dtype(s):
+    if pd.api.types.is_numeric_dtype(s) or pd.api.types.is_bool_dtype(s):
         return None
     non_na = s.dropna().astype(str)
     real_vals = [v.strip() for v in non_na if v.strip().lower() not in TEXT_PSEUDO_NULLS]
@@ -203,13 +225,12 @@ def detect_date_column(s: pd.Series) -> Optional[Dict]:
     if like_cnt / len(real_vals) < 0.60:
         return None
     formats = sorted({_date_pattern(v) for v in real_vals if _DATE_LIKE_RE.match(v)})
-    # Parse normalized Chinese dates too
-    norm = pd.Series([v.replace("年", "-").replace("月", "-").replace("日", "").replace(".", "/") for v in real_vals])
+    norm = pd.Series([normalize_date_text(v) for v in real_vals])
     dt = pd.to_datetime(norm, errors="coerce", format="mixed")
     invalid_mask = dt.isna()
     inv_cnt = int(invalid_mask.sum())
     inv_samples = [real_vals[i] for i in range(len(real_vals)) if invalid_mask.iloc[i]][:3]
-    valid_dt = dt.dropna()
+    valid_dt = strip_tz_naive(dt.dropna())
     fut_cnt = int((valid_dt > today_limit).sum())
     return {
         "is_native": False,
@@ -263,7 +284,9 @@ def classify(s: pd.Series) -> str:
         return "时间"
     if str(s.name).startswith("_"):
         return "辅助列"
-    if pd.api.types.is_numeric_dtype(s):
+    if pd.api.types.is_bool_dtype(s):
+        return "布尔"
+    if is_real_numeric(s):
         v = s.dropna()
         if v.nunique() <= 7 and (v == v.astype(int)).all() and 0 <= v.min() and v.max() <= 7:
             return "量表/有序"
@@ -277,7 +300,7 @@ def classify(s: pd.Series) -> str:
         return "脏数值(文本)"
     vals = s.dropna().astype(str)
     n = vals.nunique()
-    if 3 <= n <= 7:
+    if 3 <= n <= 7 and any(_LIKERT_HINT_RE.search(u) for u in vals.unique()):
         return "量表/有序"
     if n <= 30:
         return "分类"
@@ -294,7 +317,7 @@ def missing_mechanism(df: pd.DataFrame, col: str) -> Optional[str]:
     if n_miss < 20 or n_obs < 20:
         return f"样本不足，无法从数据内部检验缺失机制（缺失 {n_miss} / 完整 {n_obs}，请结合采集背景判断，勿盲目按 MCAR 处理）"
     others = [c for c in df.columns
-              if c != col and pd.api.types.is_numeric_dtype(df[c]) and df[c].notna().sum() > 20]
+              if c != col and is_real_numeric(df[c]) and df[c].notna().sum() > 20]
     eligible = []
     for c in others:
         a = df.loc[miss, c].dropna()
@@ -436,7 +459,7 @@ def build(df: pd.DataFrame, name: str) -> str:
         s = df[c]
         k = classify(s)
         miss = f"{s.isna().mean():.1%}" if s.isna().any() else "0"
-        if k in ("数值", "量表/有序") and pd.api.types.is_numeric_dtype(s):
+        if k in ("数值", "量表/有序") and is_real_numeric(s):
             note = f"均值 {s.mean():.2f}，范围 [{s.min():.2f}, {s.max():.2f}]"
         elif k == "脏数值(文本)":
             dn = detect_dirty_numeric(s) or {}
@@ -642,7 +665,7 @@ def build(df: pd.DataFrame, name: str) -> str:
         L.append("2. 与用户确认 **[决策]** 项（缺失插补/缩尾/删列）后再加参数输出最终净表；若下游做机器学习训练/测试划分，**统计插补与缩放必须在训练集 fit**，严禁先全表插补再切分。")
     else:
         L.append("1. 数据洁净度已达标，可直接进入建模、统计检验或绘图。")
-    L.append("3. 下一步衔接：假设检验与回归诊断 → `statistical-analysis`；常规统计图 → `plot-editorial`；顶刊诊断/ML/多元/网络图 → `plot-sci` / `plot-ml` / `plot-multivar` / `plot-network`；报告排版 → `docx-editor-cn`。")
+    L.append("3. 下一步衔接：假设检验与回归诊断 → `stat-test`；常规统计图 → `plot-editorial`；顶刊诊断/ML/多元/网络图 → `plot-sci` / `plot-ml` / `plot-multivar` / `plot-network`；报告排版 → `office-word`。")
     L.append("\n---\n")
     L.append("本报告全部统计量由真实数据计算得出，未对原文件做任何改动。")
     return "\n".join(L)

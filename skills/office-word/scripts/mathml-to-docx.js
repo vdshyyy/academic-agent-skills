@@ -38,12 +38,20 @@ class MathMatrix extends XmlComponent {
   }
 }
 
-class XmlAttrNode extends XmlComponent {
-  constructor(tag, attrs) {
-    super(tag);
-    this.root.push(new (class extends XmlComponent {
-      constructor() { super('_attr'); this.root = attrs; }
-    })());
+class MathNoBarFraction extends XmlComponent {
+  constructor(numChildren, denChildren) {
+    super('m:f');
+    const fPr = new XmlComponent('m:fPr');
+    const fType = new XmlComponent('m:type');
+    fType.root.push({ _attr: { 'm:val': 'noBar' } });
+    fPr.root.push(fType);
+    this.root.push(fPr);
+    const numEl = new XmlComponent('m:num');
+    for (const c of numChildren) numEl.root.push(c);
+    const denEl = new XmlComponent('m:den');
+    for (const c of denChildren) denEl.root.push(c);
+    this.root.push(numEl);
+    this.root.push(denEl);
   }
 }
 
@@ -157,6 +165,11 @@ function walkNode(node) {
     
     case 'mfrac': {
       const [num, den] = firstN(kids, 2);
+      const attrs = node[':@'] || {};
+      const lt = String(attrs.linethickness ?? attrs['@_linethickness'] ?? '').trim().toLowerCase();
+      if (lt === '0' || lt === '0pt' || lt === '0px' || lt === '0em') {
+        return [new MathNoBarFraction(walkNode(num), walkNode(den))];
+      }
       return [new MathFraction({ numerator: walkNode(num), denominator: walkNode(den) })];
     }
     
@@ -179,8 +192,8 @@ function walkNode(node) {
       if (opText.includes('∫')) {
         return [new MathIntegral({ children: [], subScript: walkNode(under), superScript: [] })];
       }
-      // Fallback: render as text
-      return [...walkNode(base), ...walkNode(under)];
+      // Preserve subscript semantics for operators like \min_{x \in S}, \max_x, \lim_{n \to \infty}
+      return [new MathSubScript({ children: walkNode(base), subScript: walkNode(under) })];
     }
     
     case 'mover': {
@@ -216,12 +229,9 @@ function walkNode(node) {
         return [new MathIntegral({ children: [], subScript: walkNode(under), superScript: walkNode(over) })];
       }
       if (opText.includes('∏')) {
-        if (LO_COMPAT) {
-          return naryAsSubSup('∏', walkNode(under), walkNode(over), []);
-        }
-        return [new MathRun('∏'), ...walkNode(under), ...walkNode(over)];
+        return naryAsSubSup('∏', walkNode(under), walkNode(over), []);
       }
-      return [...walkNode(base), ...walkNode(under), ...walkNode(over)];
+      return [new MathSubSuperScript({ children: walkNode(base), subScript: walkNode(under), superScript: walkNode(over) })];
     }
     
     case 'mtable': {

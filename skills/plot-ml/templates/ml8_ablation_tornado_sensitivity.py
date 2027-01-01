@@ -42,7 +42,9 @@ def build_figure(out_stem: Path) -> dict:
     y_pos = np.arange(len(variants))[::-1]
     # Unified single gradient across both panels (highest score = deepest -> fading smoothly)
     bar_cols = vc.sequential_bar_colors(scores, ctx, gradient=GRADIENT, low=0.16, high=0.98)
-    ax_ab.barh(y_pos, scores, height=0.56, color=bar_cols, edgecolor="none")
+    # Lollipop stem + dot avoids truncated-bar baseline distortion on narrow [0.75, 1.0] F1 range
+    ax_ab.hlines(y_pos, 0.75, scores, color=bar_cols, lw=2.4, zorder=3)
+    ax_ab.scatter(scores, y_pos, s=56, color=bar_cols, edgecolors="#FFFFFF", linewidths=0.7, zorder=4)
     ax_ab.axvline(full_s, color=bar_cols[0], ls="--", lw=1.0, alpha=0.7)
 
     ab_texts = []

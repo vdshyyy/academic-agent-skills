@@ -99,11 +99,17 @@ def extract_docx(path):
             root = ET.fromstring(z.read(name))
             base = os.path.basename(name)
             for p in root.iter(f"{w_ns}p"):
-                texts = [t.text for t in p.iter(f"{w_ns}t") if t.text]
+                # Interleave <w:t> and inline <m:t> in exact document order so inline OMML
+                # values stay inside their host sentence/clause context for frozen-number audit.
+                texts = [
+                    el.text
+                    for el in p.iter()
+                    if el.tag in (f"{w_ns}t", f"{m_ns}t") and el.text
+                ]
                 line = "".join(texts).strip()
                 if line:
                     paragraphs.append(f"[{base}] {line}" if name != "word/document.xml" else line)
-            # Extract all OMML <m:oMath> formulas via <m:t> nodes
+            # Extract all OMML <m:oMath> formulas via <m:t> nodes for formula-leak auditing
             for om in root.iter(f"{m_ns}oMath"):
                 m_texts = [mt.text for mt in om.iter(f"{m_ns}t") if mt.text]
                 m_str = "".join(m_texts).strip()
@@ -155,25 +161,50 @@ def find_snippets(text, pattern, flags=0, max_hits=5):
 
 
 def check_numbering(text, label_zh, label_en):
-    # Matches 图 1 / 图1 / Figure 1 / Fig. 1 (integer main numbers)
-    pat = rf"(?:{label_zh}\s*(\d+)(?:\.\d+)?|(?:{label_en})\.?\s*(\d+)(?:\.\d+)?)"
-    nums = []
+    # Exclude common Chinese compound words containing 图/表 (e.g. 试图 5 次, 代表 3 类)
+    zh_neg = r"(?<![试力企妄意构绘蓝版地截配插视草])" if label_zh == "图" else r"(?<![代发列报制填查外仪手])"
+    pat = rf"(?:{zh_neg}{label_zh}\s*(\d+(?:\.\d+)?)|(?<![A-Za-z])(?:{label_en})\.?\s*(\d+(?:\.\d+)?))"
+    flat_nums = []
+    hier_groups = {}
+    all_keys = []
     for m in re.finditer(pat, text, re.IGNORECASE):
-        n = m.group(1) or m.group(2)
-        if n and int(n) < 200:
-            nums.append(int(n))
-    if not nums:
+        raw = m.group(1) or m.group(2)
+        if not raw:
+            continue
+        if "." in raw:
+            ch_s, sub_s = raw.split(".", 1)
+            ch_i, sub_i = int(ch_s), int(sub_s)
+            if ch_i < 200 and sub_i < 200:
+                hier_groups.setdefault(ch_i, []).append(sub_i)
+                all_keys.append(raw)
+        else:
+            val_i = int(raw)
+            if val_i < 200:
+                flat_nums.append(val_i)
+                all_keys.append(str(val_i))
+    if not all_keys:
         return {"count": 0, "unique": [], "missing": [], "single_mention_suspects": []}
-    counts = Counter(nums)
-    uniq = sorted(counts.keys())
-    expected = list(range(1, max(uniq) + 1))
-    missing = [x for x in expected if x not in counts]
-    # Usually a figure/table appears at least twice: once in caption + once in body citation
-    single_mentions = sorted([k for k, v in counts.items() if v == 1])
+
+    missing = []
+    if hier_groups and not flat_nums:
+        # Hierarchical chapter numbering (e.g. 图 1.1, 图 2.1, 图 4.1): check continuity within each chapter
+        for ch_i in sorted(hier_groups):
+            sub_cnts = Counter(hier_groups[ch_i])
+            for sub_i in range(1, max(sub_cnts) + 1):
+                if sub_i not in sub_cnts:
+                    missing.append(f"{ch_i}.{sub_i}")
+        counts = Counter(all_keys)
+        max_num = max(all_keys, key=lambda s: tuple(int(x) for x in s.split(".")))
+    else:
+        counts = Counter(flat_nums)
+        uniq = sorted(counts.keys())
+        missing = [x for x in range(1, max(uniq) + 1) if x not in counts]
+        max_num = max(uniq)
+    single_mentions = sorted([str(k) for k, v in counts.items() if v == 1])
     return {
-        "total_mentions": len(nums),
-        "unique_count": len(uniq),
-        "max_num": max(uniq),
+        "total_mentions": len(all_keys),
+        "unique_count": len(counts),
+        "max_num": max_num,
         "missing": missing,
         "single_mention_suspects": single_mentions,
     }
@@ -202,10 +233,13 @@ def _build_numeric_candidates(val, key_hint="", decimals=None):
                 decs = (1, 2, 3, 4)
             for dec in decs:
                 s = f"{v:.{dec}f}"
+                # Never allow a non-zero number (e.g. 0.00037) to collapse to '0.00' / '0.000'
+                if v != 0.0 and float(s) == 0.0:
+                    continue
                 candidates.add(s)
                 if "." in s:
                     trimmed = s.rstrip("0").rstrip(".")
-                    if trimmed and (trimmed != "0" or v == 0.0):
+                    if trimmed and (trimmed not in ("0", "-0") or v == 0.0):
                         candidates.add(trimmed)
     else:
         candidates.add(str(val).strip())
@@ -302,10 +336,16 @@ def check_frozen_numbers(text, numbers_path):
     def _unit_present(u_str, segment):
         if not u_str or not segment:
             return False
+        ascii_word = u_str.isascii() and u_str.isalpha()
         for m_u in re.finditer(re.escape(u_str), segment):
-            pos = m_u.start()
+            pos, end = m_u.start(), m_u.end()
             if pos > 0 and segment[pos - 1] in _SCALE_PREFIX_CHARS:
                 continue
+            if ascii_word:
+                if pos > 0 and segment[pos - 1].isalpha():
+                    continue
+                if end < len(segment) and segment[end].isalpha():
+                    continue
             return True
         return False
 
@@ -380,15 +420,18 @@ def check_frozen_numbers(text, numbers_path):
                     ):
                         continue
                     if unit:
-                        # Look for `<num> <unit>` (with exact unit boundary, rejecting e.g. 万元 when unit=元)
+                        # Look for `<num> [scale_prefix?]<unit>` — catches both `900 元` AND `900 万元` when canonical is `100 元`
                         u_esc = re.escape(unit)
-                        for m_num in re.finditer(rf"(?<![\d.])([-−]?\d+(?:\.\d+)?)\s*(?={u_esc})", cl):
-                            u_pos = m_num.end()
-                            if u_pos > 0 and cl[u_pos - 1] in _SCALE_PREFIX_CHARS:
+                        scale_cls = "".join(re.escape(ch) for ch in _SCALE_PREFIX_CHARS)
+                        comparative_re = re.compile(r"(?:较基准|比基准|相比于|相比|相较于|相较|较|比|原为|原先|从)\s*$")
+                        for m_num in re.finditer(rf"(?<![\d.])([-−]?\d+(?:\.\d+)?)\s*([{scale_cls}]?{u_esc})", cl):
+                            pre_ctx = cl[max(0, m_num.start() - 10):m_num.start()]
+                            if comparative_re.search(pre_ctx):
                                 continue
                             bad_val = m_num.group(1)
-                            if bad_val not in cand_set:
-                                conflict_samples.append(f"`{bad_val}{unit}`（子句：{cl[:40]}）")
+                            matched_u = m_num.group(2)
+                            if matched_u != unit or bad_val not in cand_set:
+                                conflict_samples.append(f"`{bad_val}{matched_u}`（子句：{cl[:40]}）")
                                 break
                     else:
                         kw_pat = "|".join(re.escape(k) for k in kws)

@@ -168,7 +168,10 @@ def _safe_levene(df: pd.DataFrame, value_col: str, group_col: str) -> Dict[str, 
 
 
 def _compare2_core(args) -> Tuple[str, Dict[str, Any]]:
-    df = _load(Path(args.input), args.sheet)[[args.value, args.group]].dropna()
+    df_raw = _load(Path(args.input), args.sheet)[[args.value, args.group]].copy()
+    df_raw[args.value] = pd.to_numeric(df_raw[args.value], errors="coerce")
+    df_raw[args.value] = df_raw[args.value].replace([np.inf, -np.inf], np.nan)
+    df = df_raw.dropna()
     groups = list(df[args.group].unique())
     if len(groups) != 2:
         raise SystemExit(f"compare2 需要恰好 2 个分组，当前检出 {len(groups)} 个：{groups}")
@@ -385,7 +388,10 @@ def cmd_compare2(args) -> str:
 
 
 def _anova_core(args) -> Tuple[str, Dict[str, Any]]:
-    df = _load(Path(args.input), args.sheet)[[args.value, args.group]].dropna()
+    df_raw = _load(Path(args.input), args.sheet)[[args.value, args.group]].copy()
+    df_raw[args.value] = pd.to_numeric(df_raw[args.value], errors="coerce")
+    df_raw[args.value] = df_raw[args.value].replace([np.inf, -np.inf], np.nan)
+    df = df_raw.dropna()
     groups = sorted(df[args.group].unique(), key=str)
     if len(groups) < 3:
         raise SystemExit(f"anova 至少需要 3 个分组，当前仅 {len(groups)} 个（两组请用 compare2）")
@@ -396,7 +402,9 @@ def _anova_core(args) -> Tuple[str, Dict[str, Any]]:
     small_groups = [str(g) for g in groups if len(grp_arrays[g]) < 2]
     all_constant = all(len(a) < 2 or float(np.var(a, ddof=1)) == 0.0 for a in grp_arrays.values())
     has_zero_var = bool(const_groups) or bool(small_groups)
-    equal_var = bool(not hom["degenerate"] and not small_groups and hom["p_value"] > 0.05)
+    # Prespecified heteroscedasticity-robust primary (Games-Howell) — never switch by Levene pre-test!
+    posthoc_choice = getattr(args, "posthoc", "gameshowell") or "gameshowell"
+    use_tukey = (posthoc_choice == "tukey")
 
     kw_inferable = float(np.ptp(df[args.value].to_numpy(dtype=float))) > 0.0
     if kw_inferable:
@@ -459,8 +467,8 @@ def _anova_core(args) -> Tuple[str, Dict[str, Any]]:
         )
     else:
         L.append(
-            f"\n- **方差齐性（Levene 检验）**：$F = {hom['statistic']:.3f}$，$p$ {_fmt_p(hom['p_value'])} → "
-            f"{'未拒绝齐性，可参考经典 ANOVA + Tukey HSD' if equal_var else '方差不齐，主分析采用 **Welch ANOVA + Games-Howell**'}。\n"
+            f"\n- **方差齐性诊断（Levene 检验，仅供参考、不作条件切换开关）**：$F = {hom['statistic']:.3f}$，$p$ {_fmt_p(hom['p_value'])}；"
+            f"主分析预指定 **Welch ANOVA + {'Tukey HSD（用户显式指定）' if use_tukey else 'Games-Howell（方差不齐稳健）'}**。\n"
         )
 
     L.append("## 二、总体差异检验汇总\n")
@@ -486,9 +494,9 @@ def _anova_core(args) -> Tuple[str, Dict[str, Any]]:
         ph_name = "不可用（退化/样本不足）"
         L.append(f"\n## 三、事后两两比较\n\n> ⚠️ 因{'存在 n < 2 分组' if small_groups else '全部组均无方差'}，无法进行参数事后两两推断。\n")
     else:
-        if equal_var or (not welch_inferable and classic_inferable):
+        if use_tukey or (not welch_inferable and classic_inferable):
             ph = pg.pairwise_tukey(dv=args.value, between=args.group, data=df)
-            ph_name = "Tukey HSD" if equal_var else "Tukey HSD（因零方差常量组降级，须谨慎解读）"
+            ph_name = "Tukey HSD" if use_tukey else "Tukey HSD（因零方差常量组降级，须谨慎解读）"
         else:
             ph = pg.pairwise_gameshowell(dv=args.value, between=args.group, data=df)
             ph_name = "Games-Howell"
@@ -549,15 +557,60 @@ def cmd_anova(args) -> str:
 
 def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
     x_cols = [c.strip() for c in args.x.split(",") if c.strip()]
-    df = _load(Path(args.input), args.sheet)[[args.y] + x_cols].dropna()
+    df_raw = _load(Path(args.input), args.sheet)[[args.y] + x_cols].copy()
+    for c in [args.y] + x_cols:
+        df_raw[c] = pd.to_numeric(df_raw[c], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    df = df_raw.dropna()
+    nobs = int(len(df))
+    p_pred = len(x_cols)
+
+    # Degeneracy guards before OLS/HC3/VIF
+    const_x = [c for c in x_cols if nobs == 0 or float(df[c].nunique(dropna=True)) <= 1]
+    const_y = (nobs == 0 or float(df[args.y].nunique(dropna=True)) <= 1)
+    too_few = nobs <= p_pred + 1
+    rank_deficient = False
+    if not too_few and not const_x:
+        X_chk = sm.add_constant(df[x_cols].astype(float), has_constant="add")
+        rank_deficient = int(np.linalg.matrix_rank(X_chk.to_numpy(dtype=float))) < X_chk.shape[1]
+
+    if too_few or const_y or const_x or rank_deficient:
+        reasons = []
+        if too_few:
+            reasons.append(f"有效样本量 n={nobs} 不足（需 n > p+1 = {p_pred + 1}）")
+        if const_y:
+            reasons.append(f"因变量 `{args.y}` 为常量（方差为 0）")
+        if const_x:
+            reasons.append(f"自变量 {const_x} 为常量（方差为 0）")
+        if rank_deficient:
+            reasons.append("设计矩阵存在完全多重共线性（满秩检验未通过）")
+        msg = "；".join(reasons)
+        L = [f"# 多元线性回归与诊断报告（因变量 `{args.y}`，$n = {nobs}$）\n", f"> ⚠️ **退化拒绝**：无法进行 OLS / HC3 推断——{msg}。\n"]
+        payload = _json_safe({
+            "command": "regress", "y_col": args.y, "x_cols": x_cols, "nobs": nobs,
+            "inferable": False, "degenerate_reason": msg, "coefficients": [],
+        })
+        return "\n".join(L), payload
+
     y = df[args.y].astype(float)
-    X = sm.add_constant(df[x_cols].astype(float))
+    X = sm.add_constant(df[x_cols].astype(float), has_constant="add")
     ols = sm.OLS(y, X).fit()
+    perfect_fit = bool(float(ols.ssr) <= 1e-18 * max(float(np.sum((y - y.mean()) ** 2)), 1.0))
+    if perfect_fit:
+        msg = "残差平方和几乎为 0（精确线性拟合/零噪声），标准误与异方差/正态检验退化不可用"
+        coef_list = [{"name": str(nm), "B": float(ols.params[nm]), "ols_se": 0.0, "ols_ci95": [float(ols.params[nm]), float(ols.params[nm])], "ols_p": float("nan"), "hc3_se": 0.0, "hc3_ci95": [float(ols.params[nm]), float(ols.params[nm])], "hc3_p": float("nan"), "std_beta": None, "vif": None} for nm in ols.params.index]
+        L = [f"# 多元线性回归与诊断报告（因变量 `{args.y}`，$n = {nobs}$）\n", f"> ⚠️ **退化诊断**：{msg}（$R^2 = 1.0000$，请检查是否存在定义恒等式或目标泄漏）。\n"]
+        payload = _json_safe({
+            "command": "regress", "y_col": args.y, "x_cols": x_cols, "nobs": nobs,
+            "inferable": False, "perfect_fit": True, "degenerate_reason": msg,
+            "r_squared": float(ols.rsquared), "coefficients": coef_list,
+        })
+        return "\n".join(L), payload
+
     hc3 = ols.get_robustcov_results(cov_type="HC3")
     diag = ac.check_regression_diagnostics(ols, plot=False, ordered=args.ordered)
 
     y_z = (y - y.mean()) / y.std(ddof=1)
-    X_z = sm.add_constant((df[x_cols].astype(float) - df[x_cols].mean()) / df[x_cols].std(ddof=1))
+    X_z = sm.add_constant((df[x_cols].astype(float) - df[x_cols].mean()) / df[x_cols].std(ddof=1), has_constant="add")
     std_betas = sm.OLS(y_z, X_z).fit().params
 
     L = [f"# 多元线性回归与诊断报告（因变量 `{args.y}`，$n = {int(ols.nobs)}$）\n"]
@@ -605,6 +658,7 @@ def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
     L.append("\n> 诊断画图提示：请调用 `plot-sci` 模板 3（回归诊断四联图：残差/Q-Q/Scale-Location/Cook 距离）做可视化目检。")
     payload = _json_safe({
         "command": "regress",
+        "inferable": True,
         "y_col": args.y,
         "x_cols": x_cols,
         "nobs": int(ols.nobs),
@@ -633,6 +687,16 @@ def cmd_regress(args) -> str:
 def _power_core(args) -> Tuple[str, Dict[str, Any]]:
     alpha = args.alpha
     pwr = args.power
+    if not (0.0 < alpha < 1.0):
+        raise SystemExit(f"power 参数无效：--alpha 必须在 (0, 1) 内，当前为 {alpha}")
+    if not (0.0 < pwr < 1.0):
+        raise SystemExit(f"power 参数无效：--power 必须在 (0, 1) 内，当前为 {pwr}")
+    if args.effect is not None and args.effect <= 0.0:
+        raise SystemExit(f"power 参数无效：--effect 必须大于 0，当前为 {args.effect}")
+    if args.n is not None:
+        min_n = 2 if args.test == "ttest" else max(args.groups + 1, 4)
+        if args.n < min_n:
+            raise SystemExit(f"power 参数无效：{args.test} 的 --n 至少需要 {min_n}，当前为 {args.n}")
     L = ["# 统计功效与样本量分析\n"]
     payload: Dict[str, Any] = {"command": "power", "test": args.test, "alpha": alpha, "power": pwr}
     if args.test == "ttest":
@@ -923,9 +987,30 @@ def _crosstab_core(args) -> Tuple[str, Dict[str, Any]]:
                 f"| **Fisher 精确检验（2×2）** | OR = {fisher_info['odds_ratio_exact']:.3f} | — | "
                 f"{_fmt_p(fisher_info['p_value'])} | OR 95% CI [{lo_or:.3f}, {hi_or:.3f}] |"
             )
-        exp_warn = (
-            f"期望频数 < 5 的单元格占 {pct_low_exp:.1f}%（{'建议以 Fisher 精确检验为主' if (pct_low_exp > 20.0 or (r_cnt == 2 and c_cnt == 2 and pct_low_exp > 0)) else '满足大样本卡方近似条件'}）。"
-        )
+        mc_p = None
+        if fisher_info is None and pct_low_exp > 20.0:
+            # Monte Carlo exact chi-square permutation p-value for sparse R x C tables (>2x2)
+            rng_mc = np.random.default_rng(42)
+            row_idx = np.repeat(np.arange(r_cnt), obs.sum(axis=1).astype(int))
+            col_idx = np.repeat(np.arange(c_cnt), obs.sum(axis=0).astype(int))
+            ge_cnt = 0
+            n_sim = 2000
+            for _ in range(n_sim):
+                perm = rng_mc.permutation(col_idx)
+                sim = np.zeros((r_cnt, c_cnt), dtype=float)
+                np.add.at(sim, (row_idx, perm), 1.0)
+                sim_chi2 = float(np.sum((sim - expected) ** 2 / np.maximum(expected, 1e-12)))
+                if sim_chi2 >= chi2_v - 1e-12:
+                    ge_cnt += 1
+            mc_p = float((ge_cnt + 1) / (n_sim + 1))
+            L.append(f"| **蒙特卡洛精确卡方（{r_cnt}×{c_cnt} 稀疏表）** | $\\chi^2 = {chi2_v:.3f}$ | — | {_fmt_p(mc_p)} | 2000 次固定边缘置换 |")
+
+        if fisher_info is not None and pct_low_exp > 0:
+            exp_warn = f"期望频数 < 5 的单元格占 {pct_low_exp:.1f}%（2×2 稀疏表已自动补算 Fisher 精确检验，建议以其为主）。"
+        elif mc_p is not None:
+            exp_warn = f"期望频数 < 5 的单元格占 {pct_low_exp:.1f}%（超过 20%，已自动补算 {r_cnt}×{c_cnt} 蒙特卡洛精确检验 p {_fmt_p(mc_p)}）。"
+        else:
+            exp_warn = f"期望频数 < 5 的单元格占 {pct_low_exp:.1f}%（满足大样本卡方近似条件）。"
         L.append(f"\n- **期望频数诊断**：{exp_warn}")
 
     payload = _json_safe({
@@ -939,6 +1024,7 @@ def _crosstab_core(args) -> Tuple[str, Dict[str, Any]]:
         "chi2": {"statistic": chi2_v, "dof": dof, "p_value": p_chi2, "pct_low_expected": pct_low_exp},
         "effect_size": {"cramers_v": cramers_v},
         "fisher_2x2": fisher_info,
+        "monte_carlo_exact_p": mc_p if not degenerate else None,
     })
     return "\n".join(L), payload
 
@@ -981,10 +1067,11 @@ def main() -> None:
     ppair.add_argument("--out", default=None)
     ppair.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
 
-    pa = sub.add_parser("anova", help="多组独立比较（Welch/One-way ANOVA + Games-Howell/Tukey + Kruskal）")
+    pa = sub.add_parser("anova", help="多组独立比较（预指定 Welch ANOVA + Games-Howell，可选 --posthoc tukey）")
     pa.add_argument("input")
     pa.add_argument("--value", required=True)
     pa.add_argument("--group", required=True)
+    pa.add_argument("--posthoc", choices=("gameshowell", "tukey"), default="gameshowell")
     pa.add_argument("--sheet", default=None)
     pa.add_argument("--out", default=None)
     pa.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
