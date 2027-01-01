@@ -32,13 +32,13 @@
 <body>
   <header>
     <div class="bar"><span></span><span></span></div>
-    <h1>plot-editorial · 现代杂志风常规统计图（5 大类 21 套离线模板）</h1>
+    <h1>plot-editorial · 现代杂志风常规统计图（5 大类 22 套离线模板）</h1>
     <p class="sub">默认色卡：A 撞色鲜明（克莱因蓝 #002EA6 × 爱马仕橙 #F26D13 × 马尔斯绿 #01847F） · 支持一键切换 B 杂志陶青 / C NPG / D Lancet / E Okabe-Ito / F 撞色沉稳 · 4 套锁定单向渐变 · 300 DPI 纯白论文纸面实测</p>
   </header>
 
   <nav class="filters" aria-label="模板分类筛选">
-    <button class="chip active" data-cat="all">全部 (21)</button>
-    <button class="chip" data-cat="ts">① 时序与结构 (4)</button>
+    <button class="chip active" data-cat="all">全部 (22)</button>
+    <button class="chip" data-cat="ts">① 时序与结构 (5)</button>
     <button class="chip" data-cat="sc">② 相关与散点 (4)</button>
     <button class="chip" data-cat="rk">③ 排名与差值 (4)</button>
     <button class="chip" data-cat="hm">④ 热图与极坐标/雷达 (5)</button>
@@ -65,6 +65,11 @@
       <div class="card-head"><h2>T4 · 发散色阶时间棒棒糖</h2><span class="tag">长期距平</span></div>
       <div class="paper"><img src="demo_outputs/t4_diverging_time_lollipop.png" alt="T4" loading="lazy" /></div>
       <div class="cap">冷蓝至暖红发散色阶编码年度正负距平，配彩色水平参考线与杂志风弧线历史拐点注释。</div>
+    </section>
+    <section class="card" data-cat="ts">
+      <div class="card-head"><h2>T5 · 三层透叠分项拆解 × 总账平衡 × 状态闭环四格联动</h2><span class="tag">拆·合·闭环</span></div>
+      <div class="paper"><img src="demo_outputs/t5_decompose_balance_state.png" alt="T5" loading="lazy" /></div>
+      <div class="cap">上行 a（1×3 拆项）：三通道共享灰影需求轮廓，a3 采用三层透叠法（爱马仕橙实心 + 深靛紫 16% 微透描框 + 限值线，阶梯单点零空心）；左下 b（总账平衡）：总供给 vs 需求曲线精准贴合，紫色凸出带直接呼应 a3 蓄能；右下 c（2 栏状态闭环）：黄金比例 SOC/库存闭环轨迹与拱内零碰线指标卡（脚本同时内置单面板三层透叠复用函数）。</div>
     </section>
 
     <section class="card" data-cat="sc">

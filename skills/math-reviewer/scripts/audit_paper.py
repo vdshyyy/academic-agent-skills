@@ -66,10 +66,25 @@ ANONYMITY_REGEXES = [
     (r"(?:指导老?师|指导教师|队员|参赛队员|学号)\s*[:：]\s*\S+", "疑似参赛人员/指导老师信息泄露"),
 ]
 
+LATEX_FORMULA_LEAK_RE = re.compile(
+    r"(?:\\(?:frac|dfrac|tfrac|min|max|sup|inf|lim|sum|int|prod|mathbf|boldsymbol|mathcal|mathbb|mathrm|text|textbf|operatorname|left|right|sqrt|cdot|times|pm|mp|alpha|beta|gamma|delta|theta|sigma|lambda|varepsilon|epsilon|mu|nu|pi|rho|tau|phi|psi|omega|in|notin|le|leq|ge|geq|ne|neq|approx|sim|propto|to|rightarrow|leftarrow|implies|iff|qquad|quad|nolimits|limits|hat|bar|tilde|vec|overline|underline)\b)"
+    r"|<merror\b|Temml\s+parse\s+error|KaTeX\s+parse\s+error|ParseError:",
+    re.IGNORECASE,
+)
+
+NESTED_META_KEYS = {
+    "schema_version", "test_no", "seed", "seeds", "index", "idx", "id",
+    "port", "pid", "exit_code", "returncode", "status_code", "clear_misses",
+    "total_clear_misses", "count", "n_samples", "n_trials", "version",
+}
+
 
 def extract_docx(path):
     paragraphs = []
+    math_runs = []
     meta = {}
+    w_ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    m_ns = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
     with zipfile.ZipFile(path, "r") as z:
         # Core properties metadata
         if "docProps/core.xml" in z.namelist():
@@ -78,17 +93,23 @@ def extract_docx(path):
                 tag = elem.tag.split("}")[-1]
                 if tag in ("creator", "lastModifiedBy", "title", "subject", "keywords") and elem.text:
                     meta[tag] = elem.text.strip()
-        # Document body XML
+        # Document body & headers/footers XML
         xml_targets = [n for n in z.namelist() if n in ("word/document.xml",) or re.match(r"word/(header|footer)\d+\.xml$", n)]
         for name in xml_targets:
             root = ET.fromstring(z.read(name))
-            ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
-            for p in root.iter(f"{ns}p"):
-                texts = [t.text for t in p.iter(f"{ns}t") if t.text]
+            base = os.path.basename(name)
+            for p in root.iter(f"{w_ns}p"):
+                texts = [t.text for t in p.iter(f"{w_ns}t") if t.text]
                 line = "".join(texts).strip()
                 if line:
-                    paragraphs.append(f"[{os.path.basename(name)}] {line}" if name != "word/document.xml" else line)
-    return "\n".join(paragraphs), meta
+                    paragraphs.append(f"[{base}] {line}" if name != "word/document.xml" else line)
+            # Extract all OMML <m:oMath> formulas via <m:t> nodes
+            for om in root.iter(f"{m_ns}oMath"):
+                m_texts = [mt.text for mt in om.iter(f"{m_ns}t") if mt.text]
+                m_str = "".join(m_texts).strip()
+                if m_str:
+                    math_runs.append({"source": base, "text": m_str})
+    return "\n".join(paragraphs), meta, math_runs
 
 
 def extract_pdf(path):
@@ -101,12 +122,12 @@ def extract_pdf(path):
     pages = [page.get_text("text") for page in doc]
     meta["page_count"] = len(pages)
     doc.close()
-    return "\n".join(pages), meta
+    return "\n".join(pages), meta, []
 
 
 def extract_text_file(path):
     with open(path, "r", encoding="utf-8", errors="replace") as f:
-        return f.read(), {}
+        return f.read(), {}, []
 
 
 def load_document(path):
@@ -158,49 +179,101 @@ def check_numbering(text, label_zh, label_en):
     }
 
 
+def _build_numeric_candidates(val, key_hint=""):
+    candidates = set()
+    if isinstance(val, (int, float)):
+        fval = float(val)
+        values_to_fmt = [fval]
+        if 0.0 < abs(fval) <= 1.0 and re.search(r"ratio|rate|pct|prob|share|prop|coverage|acc|auc", key_hint, re.I):
+            values_to_fmt.append(fval * 100.0)
+        for v in values_to_fmt:
+            candidates.add(str(v))
+            if v.is_integer():
+                candidates.add(str(int(v)))
+            for dec in (0, 1, 2, 3, 4):
+                s = f"{v:.{dec}f}"
+                candidates.add(s)
+                candidates.add(s.rstrip("0").rstrip("."))
+    else:
+        candidates.add(str(val).strip())
+    return [c for c in sorted(candidates, key=len, reverse=True) if c]
+
+
+def _extract_nested_numeric_entries(obj, prefix=""):
+    """Recursively flatten meaningful numeric leaf values from nested frozen_numbers.json."""
+    entries = []
+    if isinstance(obj, dict):
+        if "value" in obj and isinstance(obj["value"], (int, float, str)) and not isinstance(obj["value"], bool):
+            entries.append({
+                "key": prefix or "value",
+                "value": obj["value"],
+                "unit": (obj.get("unit") or "").strip(),
+                "label": obj.get("label") or prefix or "value",
+            })
+            return entries
+        for k, v in obj.items():
+            kl = k.lower()
+            if kl in NESTED_META_KEYS:
+                continue
+            path = f"{prefix}.{k}" if prefix else k
+            entries.extend(_extract_nested_numeric_entries(v, path))
+    elif isinstance(obj, list):
+        for idx, item in enumerate(obj):
+            if isinstance(item, dict):
+                tag = item.get("case_code") or item.get("variant") or item.get("problem") or str(idx)
+                entries.extend(_extract_nested_numeric_entries(item, f"{prefix}[{tag}]"))
+    elif isinstance(obj, (int, float)) and not isinstance(obj, bool):
+        if obj not in (0, 0.0):
+            leaf_key = prefix.split(".")[-1]
+            entries.append({"key": prefix, "value": obj, "unit": "", "label": prefix or leaf_key})
+    return entries
+
+
 def check_frozen_numbers(text, numbers_path):
     """Cross-check canonical numbers from results/frozen_numbers.json against paper text."""
     with open(numbers_path, "r", encoding="utf-8") as f:
         data = json.load(f)
+
+    mode = "explicit"
+    entries = []
+
+    if isinstance(data, dict):
+        claims_obj = data.get("paper_claims") or data.get("frozen_claims")
+        if isinstance(claims_obj, dict):
+            for k, spec in claims_obj.items():
+                if isinstance(spec, bool):
+                    continue
+                if isinstance(spec, (int, float)):
+                    entries.append({"key": k, "value": spec, "unit": "", "label": k})
+                elif isinstance(spec, dict) and "value" in spec and spec["value"] is not None:
+                    entries.append({"key": k, "value": spec["value"], "unit": (spec.get("unit") or "").strip(), "label": spec.get("label") or k})
+        else:
+            for key, spec in data.items():
+                if isinstance(spec, bool):
+                    continue
+                if isinstance(spec, (int, float)):
+                    entries.append({"key": key, "value": spec, "unit": "", "label": key})
+                elif isinstance(spec, dict) and "value" in spec and spec["value"] is not None:
+                    entries.append({"key": key, "value": spec["value"], "unit": (spec.get("unit") or "").strip(), "label": spec.get("label") or key})
+
+        if not entries and len(data) > 0:
+            mode = "nested"
+            entries = _extract_nested_numeric_entries(data)
+
     missing = []
     matched = []
     unit_warnings = []
 
-    # Normalize comma-formatted numbers in text for comparison (e.g., 1,234.5 -> 1234.5)
     norm_text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
 
-    for key, spec in data.items():
-        if isinstance(spec, bool):
-            continue
-        if isinstance(spec, (int, float)):
-            val, unit, label = spec, "", key
-        elif isinstance(spec, dict) and "value" in spec:
-            val = spec.get("value")
-            unit = (spec.get("unit") or "").strip()
-            label = spec.get("label") or key
-        else:
-            continue
-        if val is None:
-            continue
-
-        # Build candidate string representations (exact, 1..4 decimals, integer if whole)
-        candidates = set()
-        if isinstance(val, (int, float)):
-            candidates.add(str(val))
-            fval = float(val)
-            if fval.is_integer():
-                candidates.add(str(int(fval)))
-            for dec in (1, 2, 3, 4):
-                candidates.add(f"{fval:.{dec}f}")
-                candidates.add(f"{fval:.{dec}f}".rstrip("0").rstrip("."))
-        else:
-            candidates.add(str(val).strip())
+    for entry in entries:
+        key = entry["key"]
+        val = entry["value"]
+        unit = entry.get("unit", "")
+        label = entry.get("label", key)
 
         found_str = None
-        for cand in sorted(candidates, key=len, reverse=True):
-            if not cand:
-                continue
-            # Ensure numeric boundaries so '14.2' does not spuriously match '14.28' or '214.2'
+        for cand in _build_numeric_candidates(val, key_hint=key):
             pat = rf"(?<![\d.]){re.escape(cand)}(?![\d.])"
             if re.search(pat, norm_text):
                 found_str = cand
@@ -216,11 +289,32 @@ def check_frozen_numbers(text, numbers_path):
         else:
             missing.append({"key": key, "label": label, "value": val, "unit": unit})
 
-    return matched, missing, unit_warnings
+    return mode, matched, missing, unit_warnings
 
 
-def audit(path, contest="cumcm", extra_banned=None, numbers_path=None):
-    (text, meta), doc_type = load_document(path)
+def check_formula_leaks(text, math_runs, doc_type):
+    """Detect raw LaTeX control sequences or MathML parse errors in OMML <m:t> and body text."""
+    omml_hits = []
+    for item in math_runs:
+        s = item["text"]
+        if LATEX_FORMULA_LEAK_RE.search(s):
+            omml_hits.append({"source": item["source"], "context": s[:120]})
+
+    body_hits = []
+    if doc_type in ("docx", "pdf"):
+        for ln in text.splitlines():
+            s = ln.strip()
+            if not s:
+                continue
+            if re.match(r"^(?:import |from |def |class |return |print\(|#|%|function )", s):
+                continue
+            if LATEX_FORMULA_LEAK_RE.search(s):
+                body_hits.append({"source": "body_text", "context": s[:120]})
+    return omml_hits, body_hits
+
+
+def audit(path, contest="cumcm", extra_banned=None, numbers_path=None, strict_nested=False):
+    (text, meta, math_runs), doc_type = load_document(path)
     p0_issues = []
     p1_warnings = []
     info = {
@@ -230,6 +324,7 @@ def audit(path, contest="cumcm", extra_banned=None, numbers_path=None):
         "char_count": len(text),
         "zh_char_count": len(re.findall(r"[\u4e00-\u9fa5]", text)),
         "en_word_count": len(re.findall(r"\b[A-Za-z]{2,}\b", text)),
+        "omml_count": len(math_runs),
         "metadata": meta,
     }
 
@@ -341,20 +436,58 @@ def audit(path, contest="cumcm", extra_banned=None, numbers_path=None):
             "detail": "未在文中检测到 AI 工具使用声明/AI Use Report 章节（如当届规则要求独立提交或附于文末，请务必核对官网要求）",
         })
 
-    # 7. Canonical frozen numbers cross-check (optional)
+    # 3b. OMML <m:t> & body raw LaTeX / <merror> formula leak detection (Zero tolerance)
+    omml_leaks, body_latex_leaks = check_formula_leaks(text, math_runs, doc_type)
+    if omml_leaks:
+        p0_issues.append({
+            "category": "OMML 公式源码/解析错误残留",
+            "detail": f"检测到 {len(omml_leaks)} 处 OMML 数学节点 (<m:t>) 包含未渲染的 LaTeX 控制序列或解析报错（典型原因：temml 解析失败回退为 MathRun）",
+            "samples": [{"context": x["context"]} for x in omml_leaks[:5]],
+        })
+    if body_latex_leaks:
+        p0_issues.append({
+            "category": "正文 LaTeX 公式源码残留",
+            "detail": f"检测到 {len(body_latex_leaks)} 处非代码正文包含未转换的 LaTeX 控制序列",
+            "samples": [{"context": x["context"]} for x in body_latex_leaks[:5]],
+        })
+
+    # 7. Canonical frozen numbers cross-check (optional; searches both body text and OMML <m:t>)
     frozen_summary = None
     if numbers_path:
-        matched_nums, missing_nums, unit_warns = check_frozen_numbers(text, numbers_path)
+        search_corpus = text + "\n" + "\n".join(r["text"] for r in math_runs)
+        fn_mode, matched_nums, missing_nums, unit_warns = check_frozen_numbers(search_corpus, numbers_path)
+        total_nums = len(matched_nums) + len(missing_nums)
+        cov_pct = round((len(matched_nums) / total_nums * 100.0), 1) if total_nums > 0 else 0.0
         frozen_summary = {
-            "total": len(matched_nums) + len(missing_nums),
+            "mode": fn_mode,
+            "total": total_nums,
             "matched": len(matched_nums),
             "missing": len(missing_nums),
+            "coverage_pct": cov_pct,
         }
-        for m in missing_nums:
+        if total_nums == 0:
             p0_issues.append({
-                "category": "数值冻结一致性",
-                "detail": f"冻结指标 `{m['label']}` (`{m['key']}` = {m['value']}{m['unit']}) 未在论文中匹配到，疑似代码重跑后论文未同步更新或四舍五入口径不一致",
+                "category": "数值冻结账本异常",
+                "detail": f"传入了 `--numbers {os.path.basename(numbers_path)}`，但未解析出任何可核对数值（禁止 0/0 假绿灯，请检查 JSON 结构）",
             })
+        elif fn_mode == "explicit" or strict_nested:
+            for m in missing_nums:
+                p0_issues.append({
+                    "category": "数值冻结一致性",
+                    "detail": f"冻结指标 `{m['label']}` (`{m['key']}` = {m['value']}{m['unit']}) 未在论文中匹配到，疑似代码重跑后论文未同步更新或四舍五入口径不一致",
+                })
+        else:
+            if cov_pct < 25.0:
+                p0_issues.append({
+                    "category": "嵌套冻结数值覆盖率过低",
+                    "detail": f"嵌套账本仅命中 {len(matched_nums)}/{total_nums} ({cov_pct}%) < 25%，疑似论文与最新实验结果严重脱节",
+                })
+            elif missing_nums:
+                preview = ", ".join(f"{m['key']}={m['value']}" for m in missing_nums[:8])
+                p1_warnings.append({
+                    "category": "嵌套冻结数值抽检提示",
+                    "detail": f"嵌套账本命中 {len(matched_nums)}/{total_nums} ({cov_pct}%)；以下 {len(missing_nums)} 项未在正文检出（中间诊断量可忽略，若为核心指标请核对；可用 `paper_claims` 节点或 `--strict-nested` 升级为 P0）：{preview}",
+                })
         p1_warnings.extend(unit_warns)
 
     status = "PASS" if len(p0_issues) == 0 else "FAIL"
@@ -383,10 +516,11 @@ def print_report(rep):
     print(f"[math-reviewer | audit_paper.py] 结论: {rep['status']}  (P0={s['p0_count']}, P1={s['p1_count']})")
     print(f"文件: {info['file']} ({info['doc_type']}, contest={info['contest']})")
     print(f"字数统计: 总字符 {info['char_count']} | 中文字符 {info['zh_char_count']} | 英文词数 {info['en_word_count']}")
-    print(f"图表统计: 独立图号 {s['figures'].get('unique_count', 0)} 个 | 独立表号 {s['tables'].get('unique_count', 0)} 个 | AI声明={'有' if s['has_ai_disclosure'] else '未检出'}")
+    print(f"图表统计: 独立图号 {s['figures'].get('unique_count', 0)} 个 | 独立表号 {s['tables'].get('unique_count', 0)} 个 | OMML公式 {info.get('omml_count', 0)} 个 | AI声明={'有' if s['has_ai_disclosure'] else '未检出'}")
     if s.get("frozen_numbers"):
         fn = s["frozen_numbers"]
-        print(f"冻结数值核对: {fn['matched']}/{fn['total']} 命中（缺失/冲突 {fn['missing']} 项）")
+        mode_lbl = "显式严格" if fn.get("mode") == "explicit" else "嵌套递归"
+        print(f"冻结数值核对（{mode_lbl}）: {fn['matched']}/{fn['total']} 命中 ({fn.get('coverage_pct', 0)}%)，未命中 {fn['missing']} 项")
     print("=" * 68)
 
     if rep["p0_issues"]:
@@ -416,11 +550,12 @@ def main():
     parser.add_argument("--contest", choices=["cumcm", "mcm"], default="cumcm", help="Contest mode (cumcm or mcm)")
     parser.add_argument("--extra-banned", default="", help="Comma-separated custom anonymity terms (school, names)")
     parser.add_argument("--numbers", default="", help="Optional path to results/frozen_numbers.json for canonical value cross-check")
+    parser.add_argument("--strict-nested", action="store_true", help="Treat all unmatched entries in nested frozen_numbers.json as P0 errors")
     parser.add_argument("--json-out", default="", help="Optional path to save JSON report")
     args = parser.parse_args()
 
     extra = [x.strip() for x in args.extra_banned.split(",") if x.strip()]
-    rep = audit(args.path, contest=args.contest, extra_banned=extra, numbers_path=(args.numbers or None))
+    rep = audit(args.path, contest=args.contest, extra_banned=extra, numbers_path=(args.numbers or None), strict_nested=args.strict_nested)
     print_report(rep)
 
     if args.json_out:

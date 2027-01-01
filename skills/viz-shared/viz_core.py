@@ -797,17 +797,232 @@ def _bbox_overlap_frac(b1, b2, pad_px: float = 1.5) -> float:
     return inter / min(a1, a2)
 
 
+def _poly_area_2d(pts: np.ndarray) -> float:
+    if pts.shape[0] < 3:
+        return 0.0
+    x, y = pts[:, 0], pts[:, 1]
+    return float(0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1))))
+
+
+def _is_amber_highlight_rgb(rgb: Sequence[float]) -> bool:
+    """Detect #E5A100 / #D99B26 / warm amber-gold highlight fills."""
+    r, g, b = float(rgb[0]), float(rgb[1]), float(rgb[2])
+    ref_ambers = (
+        (0.898, 0.631, 0.000),  # #E5A100 (Palette A highlight)
+        (0.851, 0.608, 0.149),  # #D99B26 (Palette B highlight)
+        (0.902, 0.624, 0.000),  # #E69F00 (Palette E highlight)
+        (0.831, 0.537, 0.039),  # #D4890A (Palette D highlight)
+    )
+    for ar, ag, ab in ref_ambers:
+        if math.sqrt((r - ar) ** 2 + (g - ag) ** 2 + (b - ab) ** 2) < 0.16:
+            return True
+    h, s, v = mcolors.rgb_to_hsv((r, g, b))
+    h_deg = h * 360.0
+    return (35.0 <= h_deg <= 54.0) and (s >= 0.45) and (v >= 0.65)
+
+
+_LOCKED_GRADIENT_SAMPLES: Optional[List[np.ndarray]] = None
+
+
+def _get_locked_gradient_samples() -> List[np.ndarray]:
+    global _LOCKED_GRADIENT_SAMPLES
+    if _LOCKED_GRADIENT_SAMPLES is None:
+        ts = np.linspace(0.0, 1.0, 64)
+        bank: List[np.ndarray] = []
+        for stops in GRADIENT_REGISTRY.values():
+            cm = mcolors.LinearSegmentedColormap.from_list("_chk", stops, N=256)
+            bank.append(cm(ts)[:, :3])
+        for pdef in PALETTE_REGISTRY.values():
+            cm = mcolors.LinearSegmentedColormap.from_list("_chk_seq", pdef["seq"], N=256)
+            bank.append(cm(ts)[:, :3])
+        _LOCKED_GRADIENT_SAMPLES = bank
+    return _LOCKED_GRADIENT_SAMPLES
+
+
+def _colors_fit_locked_gradient(rgbs: List[Tuple[float, float, float]], tol: float = 0.12) -> bool:
+    arr = np.asarray(rgbs, dtype=float)  # (K, 3)
+    for curve in _get_locked_gradient_samples():
+        # Distance from each bar color to nearest point on this gradient curve
+        diffs = arr[:, None, :] - curve[None, :, :]
+        min_dists = np.sqrt(np.sum(diffs * diffs, axis=-1)).min(axis=1)
+        if float(min_dists.max()) <= tol:
+            return True
+    return False
+
+
+def _circular_hue_span_deg(rgbs: List[Tuple[float, float, float]]) -> float:
+    hues = sorted(float(mcolors.rgb_to_hsv(c)[0]) * 360.0 for c in rgbs)
+    if len(hues) <= 1:
+        return 0.0
+    gaps = [hues[i + 1] - hues[i] for i in range(len(hues) - 1)]
+    gaps.append(360.0 - (hues[-1] - hues[0]))
+    return 360.0 - max(gaps)
+
+
+def audit_visual_aesthetics(fig: mpl.figure.Figure, renderer=None) -> List[str]:
+    """Run non-destructive visual aesthetic guardrails (returns WARN messages only):
+      1. NONZERO_BAR_BASELINE : all-positive bar/barh grounded at 0 with truncated axis baseline > 0
+      2. LARGE_AMBER_FILL     : large PolyCollection filled with highlight amber (#E5A100 / #D99B26)
+      3. RAINBOW_BAR_COLORS   : unstacked single-group bar/barh with >=4 rainbow hues outside locked gradients
+    """
+    warns: List[str] = []
+    if renderer is None:
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+
+    for ax in fig.axes:
+        if not ax.get_visible() or getattr(ax, "name", "") == "polar":
+            continue
+        if ax.get_label() == "<colorbar>":
+            continue
+
+        # --- Check 1: Non-zero baseline on all-positive bar / barh ---
+        bar_containers = [c for c in ax.containers if isinstance(c, mpl.container.BarContainer)]
+        for orient in ("vertical", "horizontal"):
+            oc = []
+            for c in bar_containers:
+                c_ori = getattr(c, "orientation", None)
+                if c_ori == orient:
+                    oc.append(c)
+                elif c_ori is None and len(c.patches) > 0:
+                    # Fallback heuristic when orientation is unset
+                    ys0 = [abs(p.get_y()) for p in c.patches if p.get_visible()]
+                    xs0 = [abs(p.get_x()) for p in c.patches if p.get_visible()]
+                    if orient == "vertical" and ys0 and max(ys0) < 1e-6:
+                        oc.append(c)
+                    elif orient == "horizontal" and xs0 and max(xs0) < 1e-6:
+                        oc.append(c)
+            if not oc:
+                continue
+
+            has_neg = False
+            has_grounded_pos = False
+            for c in oc:
+                bases = []
+                extents = []
+                for p in c.patches:
+                    if not p.get_visible():
+                        continue
+                    if orient == "vertical":
+                        b0, ext = float(p.get_y()), float(p.get_height())
+                    else:
+                        b0, ext = float(p.get_x()), float(p.get_width())
+                    bases.append(b0)
+                    extents.append(ext)
+                    if ext < -1e-9 or (b0 < -1e-9 and b0 + ext < -1e-9):
+                        has_neg = True
+                if bases and max(abs(b0) for b0 in bases) <= 1e-6 and any(e > 1e-9 for e in extents):
+                    has_grounded_pos = True
+
+            if has_grounded_pos and not has_neg:
+                lo, hi = sorted(ax.get_ylim() if orient == "vertical" else ax.get_xlim())
+                axis_tag = "y" if orient == "vertical" else "x"
+                if lo > 0.0 and lo / max(abs(hi), 1e-9) > 0.02:
+                    warns.append(
+                        f"NONZERO_BAR_BASELINE({axis_tag}): 绝对值柱状图非零截断（下限={lo:.4g} > 0）存在视觉夸大风险，"
+                        "建议改画相对基线/Oracle 的超额差值柱（从 0 起）或改用点图/哑铃图"
+                    )
+
+        # --- Check 2: Large-area amber highlight fill (PolyCollection) ---
+        try:
+            ax_bb = ax.get_window_extent(renderer=renderer)
+            ax_area = max(float(ax_bb.width * ax_bb.height), 1.0)
+        except Exception:
+            ax_bb, ax_area = None, 1.0
+
+        if ax_bb is not None and ax_area > 100.0:
+            amber_area = 0.0
+            for coll in ax.collections:
+                if not isinstance(coll, mpl.collections.PolyCollection) or not coll.get_visible():
+                    continue
+                fcs = coll.get_facecolor()
+                if fcs is None or len(fcs) == 0:
+                    continue
+                alpha_override = coll.get_alpha()
+                is_amber = False
+                for fc in fcs:
+                    a_val = float(alpha_override) if alpha_override is not None else float(fc[3])
+                    if a_val >= 0.14 and _is_amber_highlight_rgb(fc[:3]):
+                        is_amber = True
+                        break
+                if not is_amber:
+                    continue
+                trans = coll.get_transform()
+                for path in coll.get_paths():
+                    verts = path.vertices
+                    if verts is None or len(verts) < 3:
+                        continue
+                    disp = trans.transform(verts)
+                    disp = np.column_stack([
+                        np.clip(disp[:, 0], ax_bb.x0, ax_bb.x1),
+                        np.clip(disp[:, 1], ax_bb.y0, ax_bb.y1),
+                    ])
+                    amber_area += _poly_area_2d(disp)
+            amber_frac = amber_area / ax_area
+            if amber_frac >= 0.12:
+                warns.append(
+                    f"LARGE_AMBER_FILL: 检测到约 {amber_frac:.0%} 坐标区面积使用琥珀黄填充（#E5A100/#D99B26 系）；"
+                    "highlight 琥珀黄仅限点缀，大面积填充请改用 T3 浅灰蓝剪影或主色实色+白边"
+                )
+
+        # --- Check 3: Rainbow categorical colors on unstacked single-group bar/barh ---
+        candidate_patches = []
+        if len(bar_containers) == 1 and len(bar_containers[0].patches) >= 4:
+            candidate_patches = [p for p in bar_containers[0].patches if p.get_visible()]
+        elif len(bar_containers) >= 4 and all(len(c.patches) == 1 for c in bar_containers):
+            # Loop-drawn single-bar containers at distinct grounded positions (not stacked)
+            single_ps = [c.patches[0] for c in bar_containers if c.patches[0].get_visible()]
+            ori0 = getattr(bar_containers[0], "orientation", "vertical")
+            bases = [abs(p.get_y() if ori0 == "vertical" else p.get_x()) for p in single_ps]
+            pos_keys = [round(p.get_x() if ori0 == "vertical" else p.get_y(), 3) for p in single_ps]
+            if bases and max(bases) <= 1e-6 and len(set(pos_keys)) == len(single_ps):
+                candidate_patches = single_ps
+
+        if len(candidate_patches) >= 4:
+            ori = getattr(bar_containers[0], "orientation", "vertical")
+            exts = [float(p.get_height() if ori == "vertical" else p.get_width()) for p in candidate_patches]
+            # Skip bidirectional diverging bars (both positive and negative bars)
+            if not (any(e > 1e-9 for e in exts) and any(e < -1e-9 for e in exts)):
+                distinct_rgbs: List[Tuple[float, float, float]] = []
+                for p in candidate_patches:
+                    fc = p.get_facecolor()
+                    if fc is None or len(fc) < 4 or float(fc[3]) < 0.05:
+                        continue
+                    rgb = (float(fc[0]), float(fc[1]), float(fc[2]))
+                    _, s, v = mcolors.rgb_to_hsv(rgb)
+                    if s < 0.16 or v < 0.12:
+                        continue
+                    if all(
+                        math.sqrt((rgb[0] - d[0]) ** 2 + (rgb[1] - d[1]) ** 2 + (rgb[2] - d[2]) ** 2) >= 0.10
+                        for d in distinct_rgbs
+                    ):
+                        distinct_rgbs.append(rgb)
+                if (
+                    len(distinct_rgbs) >= 4
+                    and not _colors_fit_locked_gradient(distinct_rgbs)
+                    and _circular_hue_span_deg(distinct_rgbs) > 65.0
+                ):
+                    warns.append(
+                        f"RAINBOW_BAR_COLORS: 同组无堆叠柱状图使用了 {len(distinct_rgbs)} 种高区分度杂色且不属于 4 套锁定渐变；"
+                        "排序/消融柱状图应改用 sequential_bar_colors 单向渐变（blue_teal/pomegranate/ink_gray/forest_gold）"
+                    )
+
+    return warns
+
+
 def audit_figure(
     fig: mpl.figure.Figure,
     *,
     tight_bbox: bool = True,
     check_text_overlap: bool = True,
     overlap_frac: float = 0.14,
+    check_aesthetics: bool = True,
 ) -> Dict:
-    """Run automated layout & glyph QA:
+    """Run automated layout, glyph & visual-aesthetic QA:
       - FAIL: missing font glyphs (tofu boxes)
       - WARN: free-text pairwise collisions (TEXT_OVERLAP), adjacent in-range tick overlap,
-              and canvas clipping (skipped for margin labels when tight_bbox=True).
+              canvas clipping (skipped for margin labels when tight_bbox=True),
+              and 3 visual guardrails (NONZERO_BAR_BASELINE, LARGE_AMBER_FILL, RAINBOW_BAR_COLORS).
     """
     issues: List[str] = []
     warnings_list: List[str] = []
@@ -923,6 +1138,10 @@ def audit_figure(
             sample = "; ".join(overlaps[:5])
             extra = f" (+{len(overlaps) - 5} more)" if len(overlaps) > 5 else ""
             warnings_list.append(f"TEXT_OVERLAP({len(overlaps)}): {sample}{extra}")
+
+    # 4. Non-destructive visual aesthetic guardrails
+    if check_aesthetics:
+        warnings_list.extend(audit_visual_aesthetics(fig, renderer=renderer))
 
     status = "FAIL" if issues else ("WARN" if warnings_list else "PASS")
     return {"status": status, "issues": issues, "warnings": warnings_list}

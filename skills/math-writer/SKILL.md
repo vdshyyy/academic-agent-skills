@@ -69,18 +69,24 @@ description: 数模竞赛论文写作专用阶段：根据题目、建模分析�
 
 两次门禁均按 `../math-shared/references/Subagent调度.md` 返回证据；正文、数据、图表或规则发生实质变化时重跑受影响门禁。
 
+## 工程熔断、每步落盘与协同路由
+
+- **3 次重试熔断**：Word COM 渲染、OMML 公式构建或 LaTeX 编译遇到单点故障时，**单个失败点最多重试 3 次**；连续 3 次失败立刻将报错与尝试记录写入 `results/fallback_log.md` 并切换稳健降级方案（绝不死磕烧额度，也不得静默放行含公式源码残留的破损稿）。
+- **每步落盘续跑**：每完成大纲、Checkpoint V1/V2 或终稿导出，立刻写死产物到 `PROJECT_ROOT` 并刷新 `PROJECT_ROOT/进度快照.md`（写清已过门禁、冻结文件与下一步精确入口命令，详见 `../math-shared/references/进度快照与数值冻结规范.md`）。
+- **`/swarm` 免套娃**：若 `/swarm` 看板已存在独立 `@reviewer`，`W1`/`W2` 统一直接看板报审，**严禁再自行嵌套 `invoke_subagent`**；单门禁最多打回 1 轮、仅 P0 阻断（详见 `../math-shared/references/Subagent调度.md`）。
+
 ## 完成门禁
 
 交付 Word 时依次运行（先用 `office-word` 原生 Word COM 刷新域并导出 PDF/PNG 获取真实渲染页数，再过竞赛格式与扫雷）：
 
 ```powershell
-python "<SKILLS_DIR>\office-word\scripts\word_render.py" render "<PROJECT_ROOT>/完整论文.docx" --out-dir "<PROJECT_ROOT>/_qa_pages" --update-fields
+python "<SKILLS_DIR>\office-word\scripts\word_render.py" "<PROJECT_ROOT>/完整论文.docx" --out-dir "<PROJECT_ROOT>/_qa_pages" --save-updated
 python "<SKILL_ROOT>/tools/docx/scripts/paper_format.py" validate "<PROJECT_ROOT>/完整论文.docx" --contest cumcm --rendered-pages <DOCX实际渲染页数>
 python "<SKILL_ROOT>/tools/docx/scripts/office/validate.py" "<PROJECT_ROOT>/完整论文.docx"
 python "<SKILLS_DIR>\math-reviewer\scripts\audit_paper.py" "<PROJECT_ROOT>/完整论文.docx" --numbers "<PROJECT_ROOT>/results/frozen_numbers.json"
 ```
 
-最后一条仅适用于由 `equations.py generate/convert-latex` 生成的 DOCX；若 Word 由 `paper_format.py` 直接构建，则改为核对其自身质量报告和复现清单。交付 LaTeX 时依次运行：
+注意：`office-word` 构建脚本（`new_doc.js` / `convert_paper.js`）默认在 OMML 公式解析报错时直接中止；若使用 `word_render.py --save-updated` 刷新域，须在终检前复查并清理 Word COM 写入的 `lastModifiedBy` 匿名元数据。交付 LaTeX 时依次运行：
 
 ```powershell
 python "<SKILL_ROOT>/tools/latex/scripts/latex_paper.py" doctor --engine xelatex --bibliography-backend <none|bibtex|biber> --need-pandoc

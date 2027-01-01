@@ -1,12 +1,12 @@
 ---
 name: plot-editorial
 description: >-
-  日常论文、Word 报告与 PPT 汇报的【默认首选】静态统计图 skill（纯 Python Matplotlib 现代杂志风，3 秒出图，21 套离线模板 + 白/暖米白/暗黑三档画布皮肤 + 自动视觉质检，共享 viz-shared 配色引擎）。覆盖 5 大类常规统计图：时序与结构演变、相关/回归/气泡散点、排名/差值/哑铃/斜率对比、矩阵热图/极坐标/雷达/2D 核密度、分布/云雨/山脊/森林/预测扇形带。Use FIRST for general publication-ready or presentation-grade static statistical charts from data. Do NOT use for 顶刊多面板拼版与经典统计诊断（回归诊断/Bland-Altman/KM 生存/火山图/配对估算/显著性括号转用 `plot-sci`）、机器学习评估与 XAI（ROC/PR/混淆矩阵/校准/泰勒图/SHAP/PDP/消融与龙卷风转用 `plot-ml`）、多元降维与高阶相关（PCA/RDA/聚类热图/Mantel/三角热图/三元图/SEM 转用 `plot-multivar`）、多对多流向与集合网络（桑基/弦图/UpSet/社区网络/矩形树图转用 `plot-network`）、解析数学图（奇点/隐函数/3D 曲面/ODE 相图转用 `plot-wolfram`）或样本清洗流失/分层管道/因果DAG/步骤卡片/伪代码框（转用 `plot-diagram`）。
+  日常论文、Word 报告与 PPT 汇报的【默认首选】静态统计图 skill（纯 Python Matplotlib 现代杂志风，3 秒出图，22 套离线模板 + 白/暖米白/暗黑三档画布皮肤 + 自动视觉质检，共享 viz-shared 配色引擎）。覆盖 5 大类常规统计图：时序与结构演变、相关/回归/气泡散点、排名/差值/哑铃/斜率对比、矩阵热图/极坐标/雷达/2D 核密度、分布/云雨/山脊/森林/预测扇形带。Use FIRST for general publication-ready or presentation-grade static statistical charts from data. Do NOT use for 顶刊多面板拼版与经典统计诊断（回归诊断/Bland-Altman/KM 生存/火山图/配对估算/显著性括号转用 `plot-sci`）、机器学习评估与 XAI（ROC/PR/混淆矩阵/校准/泰勒图/SHAP/PDP/消融与龙卷风转用 `plot-ml`）、多元降维与高阶相关（PCA/RDA/聚类热图/Mantel/三角热图/三元图/SEM 转用 `plot-multivar`）、多对多流向与集合网络（桑基/弦图/UpSet/社区网络/矩形树图转用 `plot-network`）、解析数学图（奇点/隐函数/3D 曲面/ODE 相图转用 `plot-wolfram`）或样本清洗流失/分层管道/因果DAG/步骤卡片/伪代码框（转用 `plot-diagram`）。
 ---
 
 # Editorial Stat Viz Skill（纯 Python 现代杂志风统计绘图）
 
-用纯 Python（Matplotlib 底座，按需搭配 Seaborn / SciPy / Statsmodels 做统计计算）快速产出媲美《经济学人》《金融时报》与顶刊水准的**现代杂志风静态统计图**。内置三档一键画布皮肤、共享 `viz-shared` 统一六系配色（**默认 A 撞色鲜明**、**次选 B 杂志陶青**、备选 C NPG / D Lancet / E Okabe-Ito / F 撞色沉稳）与 **4 套锁定单向渐变**（`blue_teal` / `pomegranate` / `ink_gray` / `forest_gold`）、20 套离线可运行的参数化模板，以及「程序自检 + 多模态读图复核」闭环。
+用纯 Python（Matplotlib 底座，按需搭配 Seaborn / SciPy / Statsmodels 做统计计算）快速产出媲美《经济学人》《金融时报》与顶刊水准的**现代杂志风静态统计图**。内置三档一键画布皮肤、共享 `viz-shared` 统一六系配色（**默认 A 撞色鲜明**、**次选 B 杂志陶青**、备选 C NPG / D Lancet / E Okabe-Ito / F 撞色沉稳）与 **4 套锁定单向渐变**（`blue_teal` / `pomegranate` / `ink_gray` / `forest_gold`）、22 套离线可运行的参数化模板，以及「程序自检 + 多模态读图复核」闭环。
 
 ## 一、明确边界与红线
 
@@ -30,6 +30,7 @@ description: >-
   - 多元统计、降维聚类与高阶相关（PCA/PCoA 置信椭圆双标图/分层聚类热图/Mantel 网络热图/对角分割三角热图/三元图/碎石载荷/SEM 路径）→ 转用 `plot-multivar`；
   - 流向、交互、集合交集与层级结构（桑基/冲积图/弦图/UpSet 交集图/共现社区网络/嵌套矩形树图）→ 转用 `plot-network`；
   - 含奇点/渐近线/隐函数/复杂 3D 曲面/ODE 相图等解析数学图 → 转用 `plot-wolfram`。
+- **排序/序贯 vs 突出/聚焦双口径**：排序/序贯指标统一用 4 套锁定单向渐变（`blue_teal` / `pomegranate` / `ink_gray` / `forest_gold`），**严格越高/越长越深色**；突出/聚焦对比统一用 **1 主色高亮 + 其余统一退灰**，绝不混涂彩虹杂色。
 - **禁止 `jet` / `rainbow` 色图与红绿对比** → 统一走 `viz-shared` 六系配色（A–F）与 4 套锁定单向渐变（`blue_teal` / `pomegranate` / `ink_gray` / `forest_gold`）。
 - **禁止显示超出物理/统计定义域的非法刻度** → 当为顶部显著性检验括号或注释扩展 `ylim` 时，必须手动截断 `yticks`（如百分制/百分比封顶 `100`，概率限定 `[0, 1]`，相关系数限定 `[-1, 1]`）。
 - **禁止图文标记错配** → 标题、副标题与图注描述的形状、颜色、线型和统计口径（如“金色菱点”须对应 `marker="D"`）必须与绘图代码参数严格一致。
@@ -49,7 +50,7 @@ plot-editorial/
 │   └── editorial_dark.mplstyle       # 深炭灰 #1E1E24（深色 PPT / 高管大屏汇报）
 ├── scripts/
 │   └── editorial_viz.py              # 核心组件库（主题、版头、弧线注释、防重叠、自检、导出）
-├── templates/                        # 5 大类共 20 套离线可运行、顶行 THEME 一键换肤模板
+├── templates/                        # 5 大类共 22 套离线可运行、顶行 THEME 一键换肤模板
 │   ├── 01_timeseries/
 │   ├── 02_scatter_bubble/
 │   ├── 03_ranking_diff/
@@ -143,7 +144,7 @@ report = ev.save_editorial_fig(
 
 ---
 
-## 四、20 套精选模板选型速查表
+## 四、22 套精选模板选型速查表
 
 ### ① 时间序列与结构演变（`templates/01_timeseries/`）
 | 模板文件 | 名称 | 必需数据结构 | 适用场景 | 核心视觉技巧 |
@@ -152,6 +153,7 @@ report = ev.save_editorial_fig(
 | `t2_faceted_baseline_area.py` | 柔性基准线分面面积图 | `time, facet, value, baseline` | 增速/温差相对基准线的正负偏离 | `fill_over_baseline` 精确插值正负异色填充 + 多面板共享时间轴 |
 | `t3_stacked_evolution_direct.py` | 直标堆叠结构演变 + 剪影对照 | `time, category (3–6类), value` | 总量构成与单类峰谷对照 | 左栏堆叠总览末端直标 + 右栏分面叠加主峰背景剪影 |
 | `t4_diverging_time_lollipop.py` | 发散色阶时间棒棒糖 | `year/time, anomaly_value` | 长期年度正负异常值序列 | `Editorial_Div` 连续映射杆与点 + 彩色水平参考线 + 弧线拐点注释 |
+| `t5_decompose_balance_state.py` | **三层透叠分项拆解 × 总账平衡 × 状态闭环四格联动** | `time, load/demand, ch1..ch3(含互斥充放), state(SOC/库存)` | **【此类图默认模板】**多通道调度、微网供需平衡、库存补货/水库/收支等需同时展示「拆项出力 + 总供需汇总 + 闭环状态轨迹」的场景（同时内置单面板 3 层透叠函数） | 2×3 非等比联动：上行 a（1×3 共享灰影分面，a3 爱马仕橙实心 `#F26D13` + 深靛紫 `#4B3FA8` 16% 微透描框 + 限值线，零单点空心）+ 左下 b（1 栏总供给 vs 需求平衡，紫凸出带呼应 a3 蓄能）+ 右下 c（2 栏黄金比例状态闭环 + 拱内零碰线指标卡） |
 
 ### ② 相关、回归与多维散点（`templates/02_scatter_bubble/`）
 | 模板文件 | 名称 | 必需数据结构 | 适用场景 | 核心视觉技巧 |
@@ -205,4 +207,4 @@ report = ev.save_editorial_fig(
    - **若尾部内部差异依然显著**（`meta["recommended"] == False`），严禁硬求均值，改用 `ev.adaptive_figsize(len(df))` 动态拉高画布全量展开或分双栏。
 3. **万级密集散点 / 强右偏分布（$n > 2000$ 或跨度 $> 50\times$）**：禁止在单张线性散点上硬铺 1 万个不透明点；必须切**对数坐标轴 + 2D KDE 等高线（`M4`）或六边形分箱**，仅叠加关键标注点。
 4. **多曲线时序（> 6 条）**：严禁画意大利面条图；强制转 `T1` 分面淡影小多图，或只高亮 Top 2–3 条主线 + 其余退淡灰（`tok["ghost"]`）。
-5. **自动文本碰撞终检**：`ev.audit_figure(fig)` 现已覆盖自由文本两两边界框碰撞检测，出现 `Overlapping text labels` 告警必须先修再交付。
+5. **自动文本碰撞与视觉美学终检**：`ev.audit_figure(fig)` 现已覆盖自由文本碰撞（`Overlapping text labels`）及 3 项视觉走样预警（`NONZERO_BAR_BASELINE` / `LARGE_AMBER_FILL` / `RAINBOW_BAR_COLORS`），6 条排版细则与 `T5` 阶梯/描框暗坑见 `references/pitfalls_and_qa.md`（E4/E13–E19）；整批交付前可按需调用 `../plot-inspector/SKILL.md` 做独立视觉审校。

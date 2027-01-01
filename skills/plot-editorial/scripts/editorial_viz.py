@@ -1484,6 +1484,18 @@ def audit_figure(fig: plt.Figure, clip_tol_px: float = 3.0, overlap_tol_px: floa
         extra = f" (+{len(overlaps) - 4} more)" if len(overlaps) > 4 else ""
         issues.append(("WARN", f"Overlapping text labels ({len(overlaps)}): {sample}{extra}"))
 
+    # Shared visual aesthetic guardrails from viz-shared/viz_core.py (non-destructive WARN)
+    try:
+        import sys as _sys
+        _vs = str(SKILL_ROOT.parent / "viz-shared")
+        if _vs not in _sys.path:
+            _sys.path.insert(0, _vs)
+        import viz_core as _vc
+        for _w in _vc.audit_visual_aesthetics(fig, renderer=renderer):
+            issues.append(("WARN", _w))
+    except Exception:
+        pass
+
     return issues
 
 

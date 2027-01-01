@@ -38,6 +38,30 @@ const temml = require('temml');
 // Constants
 // ─────────────────────────────────────────────────────────────────────────────
 
+const ALLOW_FORMULA_FALLBACK = process.argv.slice(2).includes('--allow-formula-fallback');
+const FORMULA_ERRORS = [];
+
+function renderLatexToMath(latex, displayMode = false, rawFallback = null, contextLabel = 'inline') {
+  const raw = rawFallback !== null ? rawFallback : latex;
+  try {
+    const ml = temml.renderToString(latex, { displayMode, throwOnError: true });
+    if (/<merror\b/i.test(ml)) {
+      throw new Error('Temml emitted <merror> node');
+    }
+    const kids = mathmlToDocxChildren(ml);
+    if (kids && kids.length) {
+      return new Math({ children: kids });
+    }
+    throw new Error('mathmlToDocxChildren returned empty OMML children');
+  } catch (e) {
+    FORMULA_ERRORS.push({ context: contextLabel, latex, reason: e.message || String(e) });
+    if (ALLOW_FORMULA_FALLBACK) {
+      console.warn(`[formula-fallback] (${contextLabel}) ${latex} -> ${e.message}`);
+    }
+    return new Math({ children: [new MathRun(raw)] });
+  }
+}
+
 const OUTPUT_PATH   = path.resolve(__dirname, '..', 'output.docx');
 const IMG_BASE      = path.resolve(__dirname, '..', '..', 'example', 'markdown论文', 'images');
 
@@ -177,11 +201,7 @@ function parseInlineContentWithCitations(text) {
         if (n.start >= lastIndex && n.start < m.index) {
           if (n.start > lastIndex) children.push(new TextRun(text.slice(lastIndex, n.start)));
           const latex = unicodeToLatex(n.content);
-          try {
-            const ml = temml.renderToString(latex, { displayMode: false, throwOnError: false });
-            const kids = mathmlToDocxChildren(ml);
-            children.push(new Math({ children: kids && kids.length ? kids : [new MathRun(n.content)] }));
-          } catch (e) { children.push(new Math({ children: [new MathRun(n.content)] })); }
+          children.push(renderLatexToMath(latex, false, n.content, 'inline-nested'));
           lastIndex = n.end;
         }
       }
@@ -193,11 +213,7 @@ function parseInlineContentWithCitations(text) {
       const mc = m[2] || m[3] || m[4] || m[5] || m[6] || m[7] || m[8] || m[9] || m[10] || m[11] || m[12] || m[13] || m[14] || m[15];
       if (mc) {
         const latex = unicodeToLatex(mc);
-        try {
-          const ml = temml.renderToString(latex, { displayMode: false, throwOnError: false });
-          const kids = mathmlToDocxChildren(ml);
-          children.push(new Math({ children: kids && kids.length ? kids : [new MathRun(mc)] }));
-        } catch (e) { children.push(new Math({ children: [new MathRun(mc)] })); }
+        children.push(renderLatexToMath(latex, false, mc, 'inline'));
       }
     }
     lastIndex = m.index + m[0].length;
@@ -207,11 +223,7 @@ function parseInlineContentWithCitations(text) {
       if (n.start >= lastIndex) {
         if (n.start > lastIndex) children.push(new TextRun(text.slice(lastIndex, n.start)));
         const latex = unicodeToLatex(n.content);
-        try {
-          const ml = temml.renderToString(latex, { displayMode: false, throwOnError: false });
-          const kids = mathmlToDocxChildren(ml);
-          children.push(new Math({ children: kids && kids.length ? kids : [new MathRun(n.content)] }));
-        } catch (e) { children.push(new Math({ children: [new MathRun(n.content)] })); }
+        children.push(renderLatexToMath(latex, false, n.content, 'inline-nested'));
         lastIndex = n.end;
       }
     }
@@ -352,19 +364,7 @@ function threeLineTable(headers, rows, colWidths) {
 
 function formula(latex, number) {
   const noBorders = { top: NONE, bottom: NONE, left: NONE, right: NONE };
-  let mathObj;
-  try {
-    const mathml = temml.renderToString(latex, { displayMode: true, throwOnError: false });
-    const children = mathmlToDocxChildren(mathml);
-    if (children && children.length) {
-      mathObj = new Math({ children });
-    } else {
-      mathObj = new Math({ children: [new MathRun(latex)] });
-    }
-  } catch (e) {
-    console.warn(`[formula] LaTeX parse error: ${latex}`, e.message);
-    mathObj = new Math({ children: [new MathRun(latex)] });
-  }
+  const mathObj = renderLatexToMath(latex, true, latex, `display(${number})`);
 
   const leftCell = new TableCell({
     width: { size: 567, type: WidthType.DXA },
@@ -1082,6 +1082,18 @@ const doc = new Document({
     children: CONTENT,
   }],
 });
+
+if (FORMULA_ERRORS.length > 0) {
+  console.error(`\n[OMML FORMULA ERROR] ${FORMULA_ERRORS.length} formula(s) failed to compile cleanly:`);
+  FORMULA_ERRORS.forEach((fe, idx) => {
+    console.error(`  ${idx + 1}. [${fe.context}] ${fe.latex}\n     Reason: ${fe.reason}`);
+  });
+  if (!ALLOW_FORMULA_FALLBACK) {
+    console.error('\nAborted DOCX generation to prevent raw LaTeX leaks. Fix the formula(s) above or pass --allow-formula-fallback to override.');
+    process.exit(1);
+  }
+  console.warn('\nProceeding with plain MathRun fallback because --allow-formula-fallback was explicitly set.');
+}
 
 Packer.toBuffer(doc).then(buf => {
   fs.writeFileSync(OUTPUT_PATH, buf);

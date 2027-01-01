@@ -1,27 +1,56 @@
 # Academic Agent Skills (`academic-agent-skills`)
 
-一套面向 **统计学、科研实证、学术可视化、中文 Office 排版与数学建模竞赛** 的开源 AI Agent Skills 套件——共 **16 个活跃 Skill + 2 个静默共享库**，遵循开放 [Agent Skills](https://agentskills.io/) 标准（`SKILL.md`），兼容 **Antigravity、Claude Code、Codex、Cursor** 等主流 Agent。
+一套面向 **统计学、科研实证、学术可视化、视觉终检、中文 Office 排版与数学建模竞赛** 的开源 AI Agent Skills 套件——共 **17 个活跃 Skill + 2 个静默共享库**，遵循开放 [Agent Skills](https://agentskills.io/) 标准（`SKILL.md`），兼容 **Antigravity、Claude Code、Codex、Cursor** 等主流 Agent。
 
-所有 Skill 均已通过 **12 组高危相邻技能双向防撞车锁死**（零误触发、零死链），强调 **离线纯 Python 可复现、确定性脚本校验、强制视觉目检与无损 Office 渲染**。
+所有 Skill 均已通过 **相邻技能双向防撞车锁死**（零误触发、零死链）及 **2026 国赛 B/C 双题零记忆全流程盲测**，强调 **离线纯 Python 可复现、确定性脚本校验、独立视觉审校与无损 Office 渲染**。
 
 ---
 
-## 一、技能全家福（16 Active + 2 Silent Shared Libraries）
+## 一、技能全家福（17 Active + 2 Silent Shared Libraries）
 
-### 1. 视觉与科研绘图全家桶（7 Skills + `viz-shared`）
-统一共享 `skills/viz-shared/viz_core.py` 配色与渐变引擎（**默认 A 撞色鲜明 / 次选 B 杂志陶青 / 备选 NPG·Lancet·Okabe-Ito·撞色沉稳 + 4 套锁定单向渐变**），自动视觉质检输出 300 DPI PNG + 可编辑 PDF/SVG：
+### 1. 视觉、科研绘图与审图全家桶（8 Skills + `viz-shared`）
+统一共享 `skills/viz-shared/viz_core.py` 配色、渐变与机械预警引擎（**默认 A 撞色鲜明 / 次选 B 杂志陶青 / 备选 NPG·Lancet·Okabe-Ito·撞色沉稳 + 4 套锁定单向渐变（严格越高/越长越深色） + `NONZERO_BAR_BASELINE`/`LARGE_AMBER_FILL`/`RAINBOW_BAR_COLORS` 机械预警**），自动视觉质检输出 300 DPI PNG + 可编辑 PDF/SVG：
 
 | Skill | 定位与覆盖场景 |
 |---|---|
-| [`plot-editorial`](skills/plot-editorial/SKILL.md) | **日常首选**：现代杂志风静态统计图（21 套离线模板：时序、回归散点、哑铃/斜率/排名、热图/雷达、云雨/山脊/森林/预测扇形带） |
+| [`plot-editorial`](skills/plot-editorial/SKILL.md) | **日常首选**：现代杂志风静态统计图（**22 套离线模板**：含新增 `T5` 三层透叠分项拆解 × 总账平衡 × 状态闭环四格联动，覆盖时序、回归散点、哑铃/斜率/排名、热图/雷达、半边云雨/山脊/森林/预测扇形带） |
 | [`plot-sci`](skills/plot-sci/SKILL.md) | **顶刊多面板 & 经典统计诊断**：a/b/c/d 非等比拼版、回归四联诊断、Bland-Altman、KM 生存曲线+风险表、火山图、配对估算、自动显著性括号 |
-| [`plot-ml`](skills/plot-ml/SKILL.md) | **机器学习评估 & XAI**：多模型 ROC+PR、混淆矩阵+校准、泰勒图、学习/验证曲线、SHAP 蜂群与交互矩阵、1D/2D PDP/ICE、消融与敏感性龙卷风 |
+| [`plot-ml`](skills/plot-ml/SKILL.md) | **机器学习评估 & XAI**：多模型 ROC+PR、混淆矩阵+校准、泰勒图、学习/验证曲线、SHAP 蜂群与交互矩阵、1D/2D PDP/ICE、消融与 `ml8` 敏感性龙卷风 |
 | [`plot-multivar`](skills/plot-multivar/SKILL.md) | **多元统计与降维**：PCA/PCoA/RDA 置信椭圆双标/三标、Clustermap 分层聚类热图、Mantel 网络热图、双指标三角热图、三元图、碎石载荷、实证 SEM 路径 |
 | [`plot-network`](skills/plot-network/SKILL.md) | **关系网络与多对多流向**：多级桑基/冲击图、关系和弦图、UpSet 集合交集、NetworkX 社区网络、矩形树图 |
-| [`plot-diagram`](skills/plot-diagram/SKILL.md) | **5 类统计学学术图引擎**（彻底替代传统“方框+菱形+箭头”流程图）：① 样本清洗队列流失图、② 分层管道架构图、③ 纯理论因果 DAG / PGM 状态空间图、④ 3–5 步极简卡片、⑤ 学术三线伪代码框 |
+| [`plot-diagram`](skills/plot-diagram/SKILL.md) | **5 类统计学学术图引擎**（彻底替代传统“方框+菱形+箭头”流程图，支持 `--preset paper` A4 15 cm 物理字号自检）：① 样本清洗队列流失图、② 分层管道架构图、③ 纯理论因果 DAG / PGM 状态空间图、④ 3–5 步极简卡片、⑤ 学术三线伪代码框 |
 | [`plot-wolfram`](skills/plot-wolfram/SKILL.md) | **高难解析数学图兜底**：仅在含奇点/渐近线、隐函数、复杂 3D 曲面、ODE 相图或需符号求导标注时调用本机 Mathematica / WolframScript |
+| [`plot-inspector`](skills/plot-inspector/SKILL.md) | **独立视觉审美检察员（新增）**：跨场景多模态读图终检统计图 PNG / Word 渲染页 / PPT 页，锁死 9 条视觉 P0 红线与 P1 图型错配/结构性太空防误杀白名单，最多打回 1 轮快闪防烧额度 |
 
-#### 视觉效果精选画廊（25 张实拍成图 · 均由离线脚本直出）
+#### 🏆 实战盲测成图精选（2026 国赛 B 题 × C 题 · 零历史记忆独立直出 8 张）
+
+> 以下 8 张论文正图均由**零对话记忆的独立 Agent** 仅读取本仓库最新版 Skill 与真实计算结果从零编写脚本生成，并一次性通过 `viz_core` 自动 QA 与 `plot-inspector` 视觉目检（`P0=0, P1=0`）。
+
+<details open>
+<summary><b>📡 2026 CUMCM B 题（几何定位与在线黑盒仿真 · 4 张精选）</b></summary>
+<p align="center">
+  <img src="docs/previews/showcase_cumcm/cumcm_b_01_blindzone_heatmap.png" width="48%" alt="B1: 180° Critical Diverging Blind-Zone Heatmap" />
+  <img src="docs/previews/showcase_cumcm/cumcm_b_02_minimax_pareto.png" width="48%" alt="B2: Minimax Diameter Contour & Pareto Frontier" />
+</p>
+<p align="center">
+  <img src="docs/previews/showcase_cumcm/cumcm_b_03_jung_raincloud_3panel.png" width="48%" alt="B3: Jung Ratio D1 Raincloud, Sequential Bar & Sensitivity" />
+  <img src="docs/previews/showcase_cumcm/cumcm_b_04_flanking_microscope.png" width="48%" alt="B4: 25-Station Dual-Ring Trajectory & Convex-Cone Dissection" />
+</p>
+</details>
+
+<details open>
+<summary><b>⚡ 2026 CUMCM C 题（微网随机滚动优化 · 4 张精选）</b></summary>
+<p align="center">
+  <img src="docs/previews/showcase_cumcm/cumcm_c_01_error_decay_raincloud.png" width="48%" alt="C1: PV Forecast Error Horizon Decay & D1 Half-Violin Raincloud" />
+  <img src="docs/previews/showcase_cumcm/cumcm_c_02_rolling_mpc_alert.png" width="48%" alt="C2: 4-Stage Rolling MPC, Rare Alert Band & SOC Feedback" />
+</p>
+<p align="center">
+  <img src="docs/previews/showcase_cumcm/cumcm_c_03_hexbin_price_regime.png" width="48%" alt="C3: 52,560-Point Hexbin Density & Asymmetric Weekly Price Regimes" />
+  <img src="docs/previews/showcase_cumcm/cumcm_c_04_price_assimilation_risk.png" width="48%" alt="C4: Intraday Price Assimilation & Penalty Multiplier Response" />
+</p>
+</details>
+
+#### 模板画廊精选（26 张离线模板实拍成图）
 
 <p align="center">
   <img src="docs/previews/ed_raincloud.png" width="48%" alt="Editorial Raincloud" />
@@ -48,7 +77,10 @@
 </details>
 
 <details>
-<summary><b>🎨 展开查看：<code>plot-editorial</code> 现代杂志风常规统计图（精选 4 张 / 共 21 模板）</b></summary>
+<summary><b>🎨 展开查看：<code>plot-editorial</code> 现代杂志风常规统计图（精选 5 张 / 共 22 模板，含全新 T5 四格闭环）</b></summary>
+<p align="center">
+  <img src="docs/previews/ed_t5_decompose_balance.png" width="96%" alt="T5: Decompose-Balance-State 4-Panel Dashboard" />
+</p>
 <p align="center">
   <img src="docs/previews/ed_raincloud.png" width="48%" alt="Raincloud Plot" />
   <img src="docs/previews/ed_fan_ribbon.png" width="48%" alt="Uncertainty Fan Ribbon" />
@@ -122,7 +154,7 @@
 
 | Skill | 定位与核心能力 |
 |---|---|
-| [`office-word`](skills/office-word/SKILL.md) | **中文学术 Word (`.docx`) 创建与无损编辑**：原生可编辑 OMML 数学公式、标准三线表、三线学术伪代码框、GB/T 7714 参考文献、批注/修订 + Windows Word COM 原生刷新目录域/导 PDF/逐页 PNG 目检 |
+| [`office-word`](skills/office-word/SKILL.md) | **中文学术 Word (`.docx`) 创建与无损编辑**：原生可编辑 OMML 数学公式（`throwOnError: true` 硬拦截杜绝源码泄露）、标准三线表、三线学术伪代码框、GB/T 7714 参考文献、批注/修订 + Windows Word COM 原生刷新目录域/导 PDF/逐页 PNG 目检 |
 | [`office-ppt-tpl`](skills/office-ppt-tpl/SKILL.md) | **PPT 模板无损套版**：只替换文字不动设计师原版式，带出框检测与 PowerPoint COM 逐页渲染校验（仓库保留完整 MIT 源码与 21 套版式元数据；为防仓库臃肿及尊重非商用素材声明，二进制 `.pptx` 模板未打包，可直接传入自有 `.pptx`） |
 | [`office-ppt-free`](skills/office-ppt-free/SKILL.md) | **无模板自由拼版 + 反 AI 味**：`python-pptx` 按 JSON 自由排版（15 种页型 + `editorial`/`vivid` 主题 + 等比插图），适合“代码 + 结果图”定制技术答辩 |
 
@@ -133,9 +165,9 @@
 | Skill | 角色与职责 |
 |---|---|
 | [`math-modeler`](skills/math-modeler/SKILL.md) | **建模手**：审题拆解、12 类数学本质选型矩阵（国赛 CUMCM / 美赛 MCM-ICM 双轨）、衔接 `stat-clean` / `stat-test`、输出《题目分析报告.md》与《术语表格.md》 |
-| [`math-coder`](skills/math-coder/SKILL.md) | **编程手**：Python/MATLAB 求解实现、现代优化求解（CVXPY + HiGHS / SciPy / SymPy）与灵敏度扫描、直连 7 大 `plot-*` 视觉引擎、生成复现清单与 `frozen_numbers.json` 权威数值账本 |
+| [`math-coder`](skills/math-coder/SKILL.md) | **编程手**：Python/MATLAB 求解实现、现代优化求解（CVXPY + HiGHS / SciPy / SymPy）与灵敏度扫描、**画图先定一句论证目的与分合口诀**、直连 8 大视觉/审图引擎、3 次重试熔断与 `frozen_numbers.json`（含 `paper_claims`）权威数值账本 |
 | [`math-writer`](skills/math-writer/SKILL.md) | **论文手**：Claim-Evidence 证据锁死写作、直连 `office-word` 原生 Word 排版与去 AI 味规范（可选 LaTeX CUMCM/MCM 模板编译） |
-| [`math-reviewer`](skills/math-reviewer/SKILL.md) | **评审官（第 4 角色）**：红队对抗质检——① 开赛前逐句审题排雷；② 国赛/美赛评委模拟打分与 P0/P1 分级改稿；③ 确定性脚本 `audit_paper.py` 自动扫雷（匿名性/元数据泄露、内部流程词、AIGC 套话密度、Markdown 残留、图表断号孤儿引用、AI 使用声明、`frozen_numbers.json` 跨文件数值一致性） |
+| [`math-reviewer`](skills/math-reviewer/SKILL.md) | **评审官（第 4 角色）**：红队对抗质检（最多打回 1 轮防内耗、支持 `/swarm` 免套娃）——① 开赛前逐句审题排雷；② 国赛/美赛评委模拟打分；③ `audit_paper.py` 确定性扫雷（匿名性、内部流程词、AIGC 套话、Markdown 残留、OMML `<m:t>` 原生公式源码泄露扫描、图表断号、AI 声明、`paper_claims` 与 `frozen_numbers.json` 跨文件数值核对） |
 
 ---
 
