@@ -7,7 +7,7 @@ description: 仅在 Python/matplotlib 难以绘制或容易画错、效果差的
 
 > **定位与触发前提**：默认先用 Python（matplotlib / `plot-*` 绘图家族），因为启动快、可控性强。**只有当 Python 很难画、容易采样失真或效果明显不好**（奇点/渐近线、复杂隐函数/隐曲面、高精 3D 曲面、ODE 相图与流场、符号求解联动标注），或用户明确点名 Mathematica / Wolfram 时，才切换到本 skill。
 
-一条 `Plot` 就能出图，但**默认样式是教科书草图**，直接贴进报告会被看出来是应付。这个 skill 管的是：把图调到论文级，并避过本机几个坑。
+一条 `Plot` 就能出图，但**默认样式是教科书草图**，直接贴进报告会被看出来是应付。本技能负责将解析数学图调校到论文级，并规避常见编码与命令行坑。
 
 ---
 
@@ -143,7 +143,7 @@ ContourPlot[x^2 + y^2 == 4, {x, -3, 3}, {y, -3, 3},
 
 ```mathematica
 DensityPlot[Sin[x] Cos[y], {x, -3, 3}, {y, -3, 3},
-  ColorFunction -> "Rainbow", PlotLegends -> Automatic]
+  ColorFunction -> "Viridis", PlotLegends -> Automatic]
 ```
 
 ### 矢量场
@@ -202,7 +202,7 @@ FrameLabel -> {Style["\:65f6\:95f4 t", 14], Style["\:4f4d\:79fb s", 14]}
 | 现象 | 原因 | 处理 |
 |---|---|---|
 | `A wolfram.exe location could not be determined` | 没设内核路径 | `$env:WOLFRAMSCRIPT_KERNELPATH = '<PATH_TO_MATHEMATICA>/wolfram.exe'` |
-| `Failed to open file at path: ...\Deepseek` | 路径含空格被截断 | 换无空格目录 |
+| `Failed to open file at path: ...\my folder` | 路径含空格被截断 | 换无空格目录或用双引号包裹 |
 | 图例显示成 `e^{-x/3}` 字面量 | 数学式没包 `HoldForm` | `HoldForm[...]` |
 | 中文变方块 | 没设中文字体 | `BaseStyle -> {FontFamily -> "SimSun"}` |
 | 中文变乱码（如 `é»å°¼...`） | Windows 下 `wolframscript -file` 未按 UTF-8 解析无 BOM `.wls` | 脚本内中文改写为 Wolfram 转义 `\:xxxx`（见第四节） |
@@ -210,7 +210,7 @@ FrameLabel -> {Style["\:65f6\:95f4 t", 14], Style["\:4f4d\:79fb s", 14]}
 | 导出是空白 | 变量名拼错，`Export` 导出了未赋值的符号 | 先 `Print[p]` 确认 |
 | 内核卡住不返回 | 用 `WolframKernel.exe -run` 直接跑会等输入 | 坚持用 `wolframscript -file` |
 
-**不要用 `WolframKernel.exe -run "..."`** —— 我试过，会挂起等输入，只能 kill。
+**不要用 `WolframKernel.exe -run "..."`** —— 在非交互终端下容易挂起等待输入，始终坚持用 `wolframscript -file`。
 
 ---
 

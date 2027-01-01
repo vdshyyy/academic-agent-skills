@@ -65,7 +65,7 @@ report = vc.save_pub_fig(fig, "outputs/mv_fig", formats=("png", "pdf"), dpi=300,
 ```
 
 
-## 五、高维矩阵 / 脏数据防崩铁律
+## 四、高维矩阵 / 脏数据防崩铁律
 
 1. **相关矩阵与降维前必须先过 `vc.sanitize_dataframe(df, drop_constant=True)`**：
    - 自动剔除**零方差常量列**（彻底杜绝矩阵中出现整行/整列白色 `NaN` 十字）；

@@ -4,7 +4,7 @@
 
 > **核心理念**：人负责把控选题思路、数学模型与学术判断；确定性脚本负责兜底脏表体检清洗、统计诊断、高审美论文绘图、中文原生 Word OMML / PPT 排版与数值一致性核对——把最容易让 AI 静默翻车的工程脏活锁进代码护栏里。
 
-- **开箱核心优势**：中文学术场景原生友好（原生可编辑 Word OMML 公式、GB/T 7714 文献、中文三线表、中文字体防缺字与 PPT 排版）· 54 套离线科研绘图模板 + 8 类真数据一行出图 CLI · 跨模块数据指纹防错配 · Ubuntu + Windows 双平台 CI（20 项单元与统计真值反例单测、54 套模板冒烟、6 阶段真 `.docx`/`.pptx` 闭环）+ 完整 PDE 动边界数模零版权一键复现工程。
+- **开箱核心优势**：中文学术场景原生友好（原生可编辑 Word OMML 公式、GB/T 7714 文献、中文三线表、中文字体防缺字与 PPT 排版）· 54 套离线科研绘图模板 + **12 类真数据一行出图 CLI** · **7 大统计推断子命令** + 跨模块 SHA-256 数据指纹防错配 · Ubuntu + Windows 双平台 CI（25 项单元与统计真值反例单测、54 套模板冒烟、6 阶段真 `.docx`/`.pptx` 闭环）+ 完整 PDE 动边界数模零版权一键复现工程。
 - **定位与非目标（Scope & Non-Goals）**：
   - ✅ **最适合**：课程论文/实验报告、毕业论文辅助、数学建模训练与工程复现、高质量科研绘图与中文 Office 学术排版；
   - ⚠️ **不是什么**：本套件是**人机协同效率工具箱**，**并非**“无人工复核的自动科研系统”，也不能替代研究者对模型创新性、统计口径与学术结论的独立复核（正式期刊投稿或复杂实证研究请务必结合领域知识人工把关）。
@@ -14,7 +14,7 @@
 ## 一、技能全家福（17 Active + 2 Silent Shared Libraries）
 
 ### 1. 视觉、科研绘图与审图全家桶（8 Skills + `viz-shared`）
-统一共享 `skills/viz-shared/viz_core.py` 配色/渐变/机械预警引擎与 **`skills/viz-shared/plot_cli.py`（8 类高频单图免改源码真数据 CLI：`raincloud` / `ranked-bar` / `tornado` / `scatter-reg` / `reg-diag` / `km` / `roc-pr` / `pca`，支持直读 `stat_result.json` 与 `--ellipse data|mean`）**，自动视觉质检输出 300 DPI PNG + 可编辑 PDF/SVG：
+统一共享 `skills/viz-shared/viz_core.py` 配色/渐变/机械预警引擎与 **`skills/viz-shared/plot_cli.py`（12 类高频单图免改源码真数据 CLI：`raincloud` / `ranked-bar` / `tornado` / `scatter-reg` / `reg-diag` / `km` / `roc-pr` / `pca` / `heatmap` / `forest` / `dumbbell` / `grouped-bar`，支持直读 `stat_suite.py` `compare2`/`paired`/`regress` JSON 与 SHA-256 指纹核验）**，自动视觉质检输出 300 DPI PNG + 可编辑 PDF/SVG：
 
 | Skill | 定位与覆盖场景 |
 |---|---|
@@ -178,21 +178,25 @@
 
 ## 二、快速安装与使用
 
-### 1. 复制到你的 Agent 全局 Skills 目录
+### 1. 一键分组安装到你的 Agent 全局 Skills 目录
 ```bash
 git clone --depth=1 https://github.com/vdshyyy/academic-workbench-skills.git
+cd academic-workbench-skills
+
+# 一键安装全部技能（自动连带复制 viz-shared / math-shared 共享库）
+python install_skills.py --target ~/.agents/skills --profile all
+
+# 或按需轻量分组安装：stat-viz（统计+绘图）| office（Word+PPT）| math（数模全链）
+python install_skills.py --target ~/.claude/skills --profile stat-viz
 ```
-将 `academic-workbench-skills/skills/` 下的全部子文件夹（**注意保留两个静默共享库 `viz-shared` 和 `math-shared`**）复制到你所用 Agent 的 skills 目录：
-- **Antigravity / 通用 `.agents` 标准**：`~/.agents/skills/`
-- **Claude Code**：`~/.claude/skills/`（或项目内 `.claude/skills/`）
-- **Codex**：`~/.codex/skills/`
+支持主流 Agent 目录：Antigravity（`~/.agents/skills`）、Claude Code（`~/.claude/skills`）、Codex（`~/.codex/skills`）。
 
 > **关于路径占位符**：部分命令示例中的 `<SKILLS_DIR>` 请替换为你本地的 skills 根目录路径；若使用 Mathematica（`plot-wolfram`）或独立优化求解虚拟环境（`<SOLVER_VENV_PYTHON>`），按各自 `SKILL.md` 说明填入本机路径即可。
 
 ### 2. 推荐依赖安装与一键体检（Python 3.10+ & Node.js 18+）
 ```bash
-# 1) 基础科研、统计、绘图与 Office 核心依赖
-pip install numpy pandas scipy statsmodels pingouin matplotlib seaborn scikit-learn networkx pillow pymupdf python-docx python-pptx lxml openpyxl xlsxwriter tabulate pyyaml
+# 1) 一键安装全部科研、统计、绘图与 Office 核心依赖（含 defusedxml）
+pip install -r requirements.txt
 
 # 2) 可选：现代凸优化、混合整数规划与符号计算（推荐装于独立 venv）
 pip install cvxpy highspy sympy
@@ -209,14 +213,14 @@ python examples/quick_demo/run_demo.py --require-office
 # 6) 跑通完整数模实战可复现工程（热质耦合 PDE + 随体动边界 ALE + 14 张出版图 + 300+ 原生 OMML Word 论文 + 零版权附件 --mode synthetic）
 python examples/cumcm2026_a_drying/run_all.py --mode synthetic
 
-# 7) 直接用统一真数据 CLI 画 8 类高频科研图（无需复制改模板源码）
+# 7) 直接用统一真数据 CLI 画 12 类高频科研图（无需复制改模板源码）
 python skills/viz-shared/plot_cli.py raincloud --csv cleaned.csv --group group --value daily_cost_yuan --stats stat_result.json --out out/fig1 --strict-qa
 
 # 8) 批量冒烟验证全部 54 套科研绘图模板（可选）
 python tests/smoke_plot_templates.py --all
 ```
 - **开箱可复现验证**：
-  - 轻量 6 阶段端到端闭环（[`examples/quick_demo/`](examples/quick_demo/README.md)）：支持 `--seed <N>` 切换随机种子验证全链路联动，与 20 项行为/统计学标准答案单测、54 套绘图模板全量冒烟一同接入 Ubuntu + Windows 双平台 GitHub Actions CI。
+  - 轻量 6 阶段端到端闭环（[`examples/quick_demo/`](examples/quick_demo/README.md)）：支持 `--seed <N>` 切换随机种子验证全链路联动，与 25 项行为/统计学标准答案单测、54 套绘图模板全量冒烟一同接入 Ubuntu + Windows 双平台 GitHub Actions CI。
   - **完整数学建模可复现工程**（[`examples/cumcm2026_a_drying/`](examples/cumcm2026_a_drying/README.md)）：圆柱形中药材热风烘干热质耦合非稳态 PDE 与随体动边界（Landau–ALE）求解套件。内置 `--mode synthetic` 零版权附件一键复现（自动定位本仓库 `skills/`，无需预装全局技能），~1 分钟内输出全部 4 份结果表、14 张 300 DPI PNG+SVG 图表、`frozen_numbers.json`、300+ 原生 Word OMML 公式论文并通过 `audit_paper.py` 0 错通关。
 - **HTML/SVG 高清渲染**（`plot-diagram`）：自动调用本机已安装的 Chrome 或 Microsoft Edge 无头模式，无需额外安装浏览器驱动。
 - **Word / PPT 跨平台转 PDF 与视觉目检**（`office-word` / `office-ppt-*`）：Windows 装有 Microsoft Office 时优先走原生 COM 引擎（100% 忠实于 Office 分页与 OMML 渲染）；macOS / Linux 或未装 Office 时自动降级至 LibreOffice (`soffice --headless`) + `pymupdf`。

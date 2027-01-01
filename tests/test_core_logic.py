@@ -825,6 +825,132 @@ class TestCoreSkillsLogic(unittest.TestCase):
             _, pay_xd = ss._crosstab_core(types.SimpleNamespace(input=str(p_ct_deg), sheet=None, row="arm", col="outcome"))
             self.assertFalse(pay_xd["inferable"])
 
+    def test_plot_cli_m2_new_4_subcommands_and_paired_mismatch_guard(self):
+        """Verify M2 plot_cli subcommands (heatmap/forest/dumbbell/grouped-bar) + paired SHA-256 mismatch blocking."""
+        try:
+            import matplotlib  # noqa: F401
+            import numpy as np
+            import pandas as pd
+            import pingouin  # noqa: F401
+            import statsmodels  # noqa: F401
+        except ImportError:
+            self.skipTest("plotting/stat stack not installed")
+
+        cli = str(REPO_ROOT / "skills/viz-shared/plot_cli.py")
+        st = str(REPO_ROOT / "skills/stat-test/scripts/stat_suite.py")
+        rng = np.random.default_rng(123)
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            n = 50
+            x1 = rng.normal(0, 1, n)
+            df_h = pd.DataFrame({
+                "研发": x1, "效率": 0.7 * x1 + rng.normal(0, 0.7, n),
+                "能耗": -0.6 * x1 + rng.normal(0, 0.8, n), "利润": 0.5 * x1 + rng.normal(0, 0.8, n),
+            })
+            p_h = td / "hm.csv"; df_h.to_csv(p_h, index=False)
+
+            df_r = df_h.copy()
+            df_r["得分"] = 10 + 3.0 * df_r["研发"] - 2.0 * df_r["能耗"] + rng.normal(0, 1.5, n)
+            p_r = td / "reg.csv"; df_r.to_csv(p_r, index=False)
+            reg_json = td / "reg.json"
+            subprocess.run([sys.executable, st, "regress", str(p_r), "--y", "得分", "--x", "研发,效率,能耗,利润", "--json-out", str(reg_json)], check=True, capture_output=True)
+
+            p_d = td / "pair.csv"
+            pd.DataFrame({"对象": [f"S{i}" for i in range(6)], "前": [10, 12, 14, 16, 18, 20], "后": [13, 16, 15, 20, 21, 25]}).to_csv(p_d, index=False)
+            p_d_bad = td / "pair_bad.csv"
+            pd.DataFrame({"对象": [f"S{i}" for i in range(6)], "前": [13, 16, 15, 20, 21, 25], "后": [10, 12, 14, 16, 18, 20]}).to_csv(p_d_bad, index=False)
+            pair_json = td / "pair.json"
+            subprocess.run([sys.executable, st, "paired", str(p_d), "--pre", "前", "--post", "后", "--json-out", str(pair_json)], check=True, capture_output=True)
+
+            p_g = td / "gbar.csv"
+            pd.DataFrame({"模型": ["M1"] * 6 + ["M2"] * 6, "组": (["A"] * 3 + ["B"] * 3) * 2, "得分": [70, 72, 74, 65, 67, 69, 82, 85, 84, 78, 80, 79]}).to_csv(p_g, index=False)
+
+            for job in [
+                ["heatmap", "--csv", str(p_h), "--cols", "研发,效率,能耗,利润", "--out", str(td / "09_hm")],
+                ["forest", "--regress-json", str(reg_json), "--se-type", "hc3", "--out", str(td / "10_fr")],
+                ["dumbbell", "--csv", str(p_d), "--label", "对象", "--pre", "前", "--post", "后", "--stats", str(pair_json), "--out", str(td / "11_db")],
+                ["grouped-bar", "--csv", str(p_g), "--x", "模型", "--value", "得分", "--hue", "组", "--err", "ci95", "--out", str(td / "12_gb")],
+            ]:
+                r = subprocess.run([sys.executable, cli, *job, "--strict-qa"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+                self.assertEqual(r.returncode, 0, f"plot_cli {job[0]} failed:\n{r.stdout}\n{r.stderr}")
+                rep = json.loads(r.stdout.strip().splitlines()[-1])
+                self.assertNotEqual(rep["qa"]["status"], "FAIL", f"{job[0]} QA FAIL: {rep}")
+
+            # Verify paired --stats mismatch guard blocks swapped CSV
+            r_bad = subprocess.run(
+                [sys.executable, cli, "dumbbell", "--csv", str(p_d_bad), "--label", "对象", "--pre", "前", "--post", "后", "--stats", str(pair_json), "--out", str(td / "11_bad")],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertNotEqual(r_bad.returncode, 0, "Stale/swapped paired JSON was not rejected by dumbbell!")
+            self.assertIn("STAT_DATA_MISMATCH", r_bad.stderr + r_bad.stdout)
+
+    def test_plot_diagram_5_types_html_generation(self):
+        """Smoke test all 5 academic_diagrams builders (HTML/SVG) without requiring headless Chrome."""
+        ad = _load_module("academic_diagrams_m3", "skills/plot-diagram/scripts/academic_diagrams.py")
+        builders = {
+            "cohort_sankey": ad.build_cohort_sankey,
+            "layered_pipeline": ad.build_layered_pipeline,
+            "causal_dag": ad.build_causal_dag,
+            "step_timeline": ad.build_step_timeline,
+            "pseudocode": ad.build_pseudocode,
+        }
+        for stem, spec in ad.DEMO_SPECS:
+            kind = spec["type"]
+            html_body, w, h, metrics = builders[kind](spec, preset="paper")
+            self.assertGreater(len(html_body), 200, f"Empty HTML for {stem}")
+            self.assertGreater(w, 400)
+            self.assertGreater(h, 200)
+            self.assertIsInstance(metrics, dict)
+            if stem == "02_layered_pipeline":
+                self.assertIn("frozen_numbers.json", html_body)
+                self.assertIn("audit_paper.py", html_body)
+                self.assertNotIn("frozen<sub>numbers</sub>", html_body)
+
+    def test_office_ppt_free_scan_and_install_skills_profiles(self):
+        """Verify office-ppt-free scan.py on a generated PPTX and install_skills.py across all 4 profiles."""
+        try:
+            from pptx import Presentation
+        except ImportError:
+            self.skipTest("python-pptx not installed")
+
+        # 1. install_skills.py dry-run + real temp install for stat-viz profile
+        inst = _load_module("install_skills_m3", "install_skills.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            for prof in ("all", "stat-viz", "office", "math"):
+                bundles = inst.install_profile(td / f"dry_{prof}", prof, dry_run=True)
+                self.assertIn("viz-shared", bundles, f"Profile {prof} missing viz-shared")
+            real_target = td / "installed_stat_viz"
+            inst.install_profile(real_target, "stat-viz", dry_run=False)
+            self.assertTrue((real_target / "viz-shared" / "plot_cli.py").is_file())
+            self.assertTrue((real_target / "stat-test" / "scripts" / "stat_suite.py").is_file())
+
+            # 2. office-ppt-free scan.py on a clean 1-slide PPTX
+            p_pptx = td / "sample.pptx"
+            prs = Presentation()
+            slide = prs.slides.add_slide(prs.slide_layouts[1])
+            slide.shapes.title.text = "实验结果与稳健性检验"
+            slide.placeholders[1].text = "主模型在两类测试集上均保持稳定收益。"
+            prs.save(str(p_pptx))
+
+            res = subprocess.run(
+                [sys.executable, str(REPO_ROOT / "skills/office-ppt-free/scripts/scan.py"), str(p_pptx)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(res.returncode, 0, f"scan.py failed:\n{res.stdout}\n{res.stderr}")
+
+    def test_office_ppt_tpl_compute_capacity_smoke(self):
+        """Verify office-ppt-tpl compute_capacity visual-width helpers and slot metrics."""
+        try:
+            import pptx  # noqa: F401
+        except ImportError:
+            self.skipTest("python-pptx not installed")
+
+        cc = _load_module("compute_capacity_m3", "skills/office-ppt-tpl/scripts/compute_capacity.py")
+        self.assertAlmostEqual(cc.vw_of("中文标题"), 4.0, places=3)
+        self.assertAlmostEqual(cc.vw_of("中文AB12"), 4.0, places=3)
+        self.assertAlmostEqual(cc.vw_of("AB"), 1.0, places=3)
+
     def test_doctor_json_output(self):
         """doctor.py --json must always emit valid structured JSON without crashing."""
         res = subprocess.run(

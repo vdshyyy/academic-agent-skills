@@ -69,7 +69,7 @@ report = vc.save_pub_fig(fig, "outputs/ml_fig", formats=("png", "pdf"), dpi=300,
 ```
 
 
-## 五、高特征维度 / 不平衡数据防崩铁律
+## 四、高特征维度 / 不平衡数据防崩铁律
 
 1. **多特征 SHAP / 消融 / 龙卷风（> 15 个特征）**：先用 `vc.aggregate_long_tail(df, feat_col, imp_col, top_k=15, mode="mean")` 校验尾部方差——尾部差异小则合并为「**其余 N 项均值**」留在底部（绝不把非加总重要度盲目求和反超 Top 1）；尾部差异大则调用 `vc.adaptive_figsize(n_features)` 动态撑高画布。
 2. **超长中文特征名**：优先自动换行或适度精简括号单位至副标题，并给左侧留足边距（`bbox_inches="tight"` 保护不裁切）。

@@ -16,6 +16,10 @@ Subcommands:
   km          : Kaplan-Meier survival curves + 95% Greenwood CI + risk table + asymptotic log-rank
   roc-pr      : Multi-model ROC + Precision-Recall dual-panel curves (AUC / AP)
   pca         : PCA biplot + marginal KDEs + explicit data-concentration vs Hotelling T^2 mean ellipse
+  heatmap     : Correlation matrix (with p-stars) or pivoted metric heatmap with auto-contrast labels
+  forest      : Coefficient / effect-size forest plot with 95% CI (supports --regress-json directly)
+  dumbbell    : Paired before-vs-after dumbbell comparison (supports --stats paired_result.json with SHA-256 guard)
+  grouped-bar : Grouped bar chart with mean ± 95% CI/SD/SE error bars and strict zero-baseline enforcement
 """
 from __future__ import annotations
 
@@ -767,10 +771,390 @@ def cmd_pca(args) -> Dict:
 
 
 # ---------------------------------------------------------------------------
+# 9. heatmap (Correlation matrix with p-stars OR pivoted metric heatmap)
+# ---------------------------------------------------------------------------
+def cmd_heatmap(args) -> Dict:
+    df_raw = _load_table(Path(args.csv), args.sheet)
+    ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.0)
+    tok = ctx["tokens"]
+
+    if args.cols:
+        cols = [c.strip() for c in args.cols.split(",") if c.strip()]
+        if len(cols) < 2:
+            raise SystemExit("heatmap --cols 至少需要 2 个数值列")
+        sub = df_raw[cols].apply(pd.to_numeric, errors="coerce").dropna()
+        k = len(cols)
+        mat = np.ones((k, k), dtype=float)
+        pmat = np.zeros((k, k), dtype=float)
+        for i in range(k):
+            for j in range(i + 1, k):
+                if args.method == "spearman":
+                    res = stats.spearmanr(sub.iloc[:, i], sub.iloc[:, j])
+                    rv, pv = float(res.statistic), float(res.pvalue)
+                else:
+                    res = stats.pearsonr(sub.iloc[:, i], sub.iloc[:, j])
+                    rv, pv = float(res.statistic), float(res.pvalue)
+                mat[i, j] = mat[j, i] = rv
+                pmat[i, j] = pmat[j, i] = pv
+        row_labels = col_labels = cols
+        cmap = plt.get_cmap("RdBu_r")
+        vmin, vmax = -1.0, 1.0
+        cbar_label = f"{'Spearman ρ' if args.method == 'spearman' else 'Pearson r'} 相关系数"
+        is_corr = True
+    elif args.row and args.col and args.value:
+        piv = df_raw.pivot_table(index=args.row, columns=args.col, values=args.value, aggfunc="mean")
+        row_labels = [str(x) for x in piv.index.tolist()]
+        col_labels = [str(x) for x in piv.columns.tolist()]
+        mat = piv.to_numpy(dtype=float)
+        pmat = None
+        cmap = vc.get_gradient_cmap(args.gradient)
+        vmin, vmax = float(np.nanmin(mat)), float(np.nanmax(mat))
+        if abs(vmax - vmin) < 1e-12:
+            vmax = vmin + 1.0
+        cbar_label = args.value
+        is_corr = False
+    else:
+        raise SystemExit("heatmap 请传 --cols a,b,c（相关矩阵），或同时传 --row --col --value（分组数值矩阵）")
+
+    nr, nc = mat.shape
+    w_fig = max(5.6, min(11.0, 0.88 * nc + 2.4))
+    h_fig = max(4.6, min(9.5, 0.72 * nr + 1.8))
+    fig, ax = plt.subplots(figsize=(w_fig, h_fig), dpi=150)
+    im = ax.imshow(mat, cmap=cmap, vmin=vmin, vmax=vmax, aspect="auto")
+
+    # Crisp white cell borders
+    ax.set_xticks(np.arange(nc))
+    ax.set_yticks(np.arange(nr))
+    ax.set_xticklabels(col_labels, rotation=28 if nc >= 5 else 0, ha="right" if nc >= 5 else "center")
+    ax.set_yticklabels(row_labels)
+    ax.set_xticks(np.arange(-0.5, nc, 1), minor=True)
+    ax.set_yticks(np.arange(-0.5, nr, 1), minor=True)
+    ax.grid(which="minor", color="#FFFFFF", linestyle="-", linewidth=1.2)
+    ax.tick_params(which="minor", bottom=False, left=False)
+    for sp in ax.spines.values():
+        sp.set_visible(False)
+
+    # Auto-contrast cell labels
+    norm = matplotlib.colors.Normalize(vmin=vmin, vmax=vmax)
+    for i in range(nr):
+        for j in range(nc):
+            v = mat[i, j]
+            if not math.isfinite(v):
+                continue
+            r_c, g_c, b_c, _ = cmap(norm(v))
+            lum = 0.299 * r_c + 0.587 * g_c + 0.114 * b_c
+            txt_col = "#FFFFFF" if lum < 0.52 else tok["ink_primary"]
+            if is_corr:
+                if i == j:
+                    lbl = "1.00"
+                else:
+                    pv = float(pmat[i, j])
+                    star = "***" if pv < 0.001 else ("**" if pv < 0.01 else ("*" if pv < 0.05 else ""))
+                    lbl = f"{v:+.2f}\n{star}" if star else f"{v:+.2f}"
+            else:
+                lbl = f"{v:.2f}"
+            ax.text(j, i, lbl, ha="center", va="center", color=txt_col, fontsize=8.0, fontweight="bold" if (is_corr and i != j and pmat[i, j] < 0.05) else "normal")
+
+    cb = fig.colorbar(im, ax=ax, fraction=0.042, pad=0.03)
+    cb.set_label(cbar_label, fontsize=8.5, color=tok["ink_secondary"])
+    cb.outline.set_visible(False)
+    if args.title:
+        ax.set_title(args.title, loc="left", fontweight="bold", pad=12)
+    fig.tight_layout()
+
+    report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
+    plt.close(fig)
+    return report
+
+
+# ---------------------------------------------------------------------------
+# 10. forest (Effect-size / regression coefficient forest plot, supports --regress-json)
+# ---------------------------------------------------------------------------
+def cmd_forest(args) -> Dict:
+    ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.2)
+    C, tok = ctx["colors"], ctx["tokens"]
+
+    subtitle = None
+    ref_val = float(args.ref)
+    if args.regress_json:
+        rj = json.loads(Path(args.regress_json).read_text(encoding="utf-8"))
+        if rj.get("command") != "regress":
+            raise SystemExit(f"forest --regress-json 需要 stat_suite.py regress 导出的 JSON，当前 command={rj.get('command')!r}")
+        rows = [c for c in rj["coefficients"] if args.include_const or c["name"] != "const"]
+        ci_key = "hc3_ci95" if args.se_type == "hc3" else "ols_ci95"
+        p_key = "hc3_p" if args.se_type == "hc3" else "ols_p"
+        labels = [str(c["name"]) for c in rows]
+        est = np.array([float(c["B"]) for c in rows], dtype=float)
+        lo = np.array([float(c[ci_key][0]) for c in rows], dtype=float)
+        hi = np.array([float(c[ci_key][1]) for c in rows], dtype=float)
+        pvals = [float(c[p_key]) for c in rows]
+        se_tag = "HC3 稳健 95% CI" if args.se_type == "hc3" else "OLS 95% CI"
+        subtitle = f"因变量: {rj['y_col']} | n = {rj['nobs']}, Adj R² = {rj['r_squared_adj']:.3f} ({se_tag})"
+        xlabel = args.xlabel or f"回归系数 B（{se_tag}）"
+    else:
+        if not (args.csv and args.label and args.estimate and args.low and args.high):
+            raise SystemExit("forest 请传 --regress-json，或同时传 --csv --label --estimate --low --high")
+        df = _load_table(Path(args.csv), args.sheet)[[args.label, args.estimate, args.low, args.high]].dropna()
+        labels = df[args.label].astype(str).tolist()
+        est = df[args.estimate].to_numpy(dtype=float)
+        lo = df[args.low].to_numpy(dtype=float)
+        hi = df[args.high].to_numpy(dtype=float)
+        pvals = None
+        xlabel = args.xlabel or f"估计值（95% CI，参照线 = {ref_val:g}）"
+
+    n = len(labels)
+    if n < 1:
+        raise SystemExit("forest 无可绘制的变量条目")
+    y_pos = np.arange(n)[::-1]
+    h_fig = max(3.6, 0.56 * n + 1.6)
+    fig, ax = plt.subplots(figsize=(8.6, min(h_fig, 10.5)), dpi=150)
+    vc.style_sci_axes(ax, ctx, grid_axis="x")
+    ax.axvline(ref_val, color=tok["ink_muted"], ls="--", lw=1.15, zorder=2)
+
+    xmin, xmax = min(float(lo.min()), ref_val), max(float(hi.max()), ref_val)
+    span = max(xmax - xmin, 1e-6)
+    text_x = xmax + span * 0.08
+
+    for idx in range(n):
+        sig = (lo[idx] > ref_val) or (hi[idx] < ref_val)
+        col = C[0] if sig else tok["ink_muted"]
+        ax.hlines(y_pos[idx], lo[idx], hi[idx], color=col, lw=2.0, zorder=3)
+        ax.plot([lo[idx], hi[idx]], [y_pos[idx], y_pos[idx]], "|", color=col, ms=7, mew=1.4, zorder=3)
+        ax.scatter([est[idx]], [y_pos[idx]], s=54, color=col, marker="D" if sig else "o", edgecolors="#FFFFFF", linewidths=0.7, zorder=4)
+        star = ""
+        if pvals is not None and math.isfinite(pvals[idx]):
+            star = " ***" if pvals[idx] < 0.001 else (" **" if pvals[idx] < 0.01 else (" *" if pvals[idx] < 0.05 else ""))
+        ax.text(
+            text_x, y_pos[idx],
+            f"{est[idx]:+.3f} [{lo[idx]:+.3f}, {hi[idx]:+.3f}]{star}",
+            va="center", ha="left", fontsize=8.1,
+            color=tok["ink_primary"] if sig else tok["ink_secondary"],
+            fontweight="bold" if sig else "normal",
+        )
+
+    ax.set_yticks(y_pos)
+    ax.set_yticklabels(labels)
+    ax.set_xlim(xmin - span * 0.08, xmax + span * 0.56)
+    ax.set_ylim(-0.65, n - 0.35)
+    ax.set_xlabel(xlabel)
+    if args.title:
+        ax.set_title(args.title, loc="left", fontweight="bold", pad=18 if subtitle else 10)
+    if subtitle:
+        ax.text(0.0, 1.02, subtitle, transform=ax.transAxes, fontsize=8.2, color=tok["ink_secondary"], ha="left", va="bottom")
+    fig.tight_layout()
+
+    report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
+    plt.close(fig)
+    return report
+
+
+# ---------------------------------------------------------------------------
+# 11. dumbbell (Paired before-vs-after comparison, supports --stats paired JSON with SHA-256 guard)
+# ---------------------------------------------------------------------------
+def _verify_paired_stats_matches_csv(stat_json: Dict, x_pre: np.ndarray, x_post: np.ndarray, pre_col: str, post_col: str) -> None:
+    """Fail loudly if paired --stats JSON disagrees with the CSV columns being plotted."""
+    errors: List[str] = []
+    if stat_json.get("command") != "paired":
+        errors.append(f"统计 JSON command={stat_json.get('command')!r}，dumbbell 仅接受 stat_suite.py paired 输出")
+    if stat_json.get("pre_col") and str(stat_json["pre_col"]) != str(pre_col):
+        errors.append(f"前测列不一致: stats={stat_json['pre_col']!r} vs csv={pre_col!r}")
+    if stat_json.get("post_col") and str(stat_json["post_col"]) != str(post_col):
+        errors.append(f"后测列不一致: stats={stat_json['post_col']!r} vs csv={post_col!r}")
+    if stat_json.get("n") is not None and int(stat_json["n"]) != len(x_pre):
+        errors.append(f"配对样本量不一致: stats n={stat_json['n']} vs csv n={len(x_pre)}")
+    sm = stat_json.get("summary") or {}
+    if sm.get("pre_mean") is not None and len(x_pre) > 0:
+        if abs(float(np.mean(x_pre)) - float(sm["pre_mean"])) > max(1e-4, 1e-4 * abs(float(sm["pre_mean"]))):
+            errors.append(f"前测均值不一致: stats={sm['pre_mean']:.4f} vs csv={float(np.mean(x_pre)):.4f}")
+    if sm.get("post_mean") is not None and len(x_post) > 0:
+        if abs(float(np.mean(x_post)) - float(sm["post_mean"])) > max(1e-4, 1e-4 * abs(float(sm["post_mean"]))):
+            errors.append(f"后测均值不一致: stats={sm['post_mean']:.4f} vs csv={float(np.mean(x_post)):.4f}")
+
+    sig = stat_json.get("data_signature")
+    if isinstance(sig, dict) and sig.get("schema") == "paired_cols_sha256_v1" and sig.get("sha256"):
+        pairs = sorted((f"{float(a):.12g}", f"{float(b):.12g}") for a, b in zip(x_pre.tolist(), x_post.tolist()))
+        h = hashlib.sha256()
+        h.update(f"{pre_col}\0{post_col}\0{len(pairs)}\n".encode("utf-8"))
+        for a, b in pairs:
+            h.update(f"{a}\t{b}\n".encode("utf-8"))
+        if h.hexdigest() != sig["sha256"]:
+            errors.append(f"配对数据内容指纹 SHA-256 不一致: stats={sig['sha256'][:12]} vs csv={h.hexdigest()[:12]}")
+
+    if errors:
+        raise SystemExit(
+            "[STAT_DATA_MISMATCH] --stats 配对统计 JSON 与当前 CSV 数据不一致，拒绝静默出图：\n  - "
+            + "\n  - ".join(errors)
+            + "\n请先基于当前数据重新运行 stat_suite.py paired --json-out。"
+        )
+
+
+def cmd_dumbbell(args) -> Dict:
+    df = _load_table(Path(args.csv), args.sheet)[[args.label, args.pre, args.post]].dropna().copy()
+    df[args.pre] = pd.to_numeric(df[args.pre], errors="coerce")
+    df[args.post] = pd.to_numeric(df[args.post], errors="coerce")
+    df = df.dropna()
+    if len(df) < 1:
+        raise SystemExit("dumbbell 无有效成对数据")
+
+    x_pre_all = df[args.pre].to_numpy(dtype=float)
+    x_post_all = df[args.post].to_numpy(dtype=float)
+    stat_badge = None
+    if args.stats:
+        sj = json.loads(Path(args.stats).read_text(encoding="utf-8"))
+        _verify_paired_stats_matches_csv(sj, x_pre_all, x_post_all, args.pre, args.post)
+        pt = sj["paired_t"]
+        eff = sj["effect_size"]
+        if pt.get("inferable") and eff.get("defined"):
+            stat_badge = (
+                f"Paired t({pt['dof']:.0f}) = {pt['t']:+.2f}, {_fmt_p_short(pt['p_value'])} | "
+                f"Δ = {pt['mean_diff']:+.2f}, dz = {eff['cohen_dz']:+.2f}"
+            )
+        else:
+            stat_badge = f"均值差 Δ = {sj['summary']['mean_diff']:+.2f}（参数配对推断不可用）"
+
+    df["_delta"] = df[args.post] - df[args.pre]
+    df = df.sort_values("_delta", ascending=True).reset_index(drop=True)
+
+    ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.0)
+    C, tok = ctx["colors"], ctx["tokens"]
+    n = len(df)
+    y_pos = np.arange(n)
+
+    fig, ax = plt.subplots(figsize=(8.2, max(3.8, min(10.0, 0.50 * n + 1.8))), dpi=150)
+    vc.style_sci_axes(ax, ctx, grid_axis="x")
+
+    vmin = float(min(df[args.pre].min(), df[args.post].min()))
+    vmax = float(max(df[args.pre].max(), df[args.post].max()))
+    span = max(vmax - vmin, 1e-6)
+
+    has_pos = bool((df["_delta"] >= 0).any())
+    has_neg = bool((df["_delta"] < 0).any())
+    for i, r in df.iterrows():
+        p0, p1, d = float(r[args.pre]), float(r[args.post]), float(r["_delta"])
+        col = C[0] if d >= 0 else C[1]
+        ax.hlines(i, min(p0, p1), max(p0, p1), color=col, lw=2.2, alpha=0.72, zorder=2)
+        ax.scatter([p0], [i], s=48, facecolor="#FFFFFF", edgecolor=tok["ink_secondary"], lw=1.4, zorder=4)
+        ax.scatter([p1], [i], s=58, facecolor=col, edgecolor="#FFFFFF", lw=0.7, zorder=5)
+        ax.text(
+            max(p0, p1) + span * 0.03, i, f"{d:+.2f}",
+            va="center", ha="left", fontsize=8.0, color=col, fontweight="bold",
+        )
+
+    from matplotlib.lines import Line2D
+    handles = [Line2D([0], [0], marker="o", ls="none", ms=6.5, mfc="#FFFFFF", mec=tok["ink_secondary"], mew=1.4, label=args.pre)]
+    if has_pos:
+        handles.append(Line2D([0], [0], marker="o", ls="none", ms=7.0, mfc=C[0], mec="#FFFFFF", mew=0.6, label=f"{args.post} (↑)" if has_neg else args.post))
+    if has_neg:
+        handles.append(Line2D([0], [0], marker="o", ls="none", ms=7.0, mfc=C[1], mec="#FFFFFF", mew=0.6, label=f"{args.post} (↓)" if has_pos else args.post))
+
+    ax.set_yticks(y_pos)
+    ax.set_yticklabels(df[args.label].astype(str).tolist())
+    ax.set_xlim(vmin - span * 0.08, vmax + span * 0.22)
+    ax.set_xlabel(args.xlabel or f"{args.pre} → {args.post}")
+    ax.legend(handles=handles, loc="lower right", frameon=True, facecolor=tok["panel"], edgecolor=tok["grid"], fontsize=8.2)
+    if args.title:
+        ax.set_title(args.title, loc="left", fontweight="bold", pad=18 if stat_badge else 10)
+    if stat_badge:
+        ax.text(0.0, 1.02, stat_badge, transform=ax.transAxes, fontsize=8.2, color=tok["ink_secondary"], ha="left", va="bottom")
+    fig.tight_layout()
+
+    report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
+    plt.close(fig)
+    return report
+
+
+# ---------------------------------------------------------------------------
+# 12. grouped-bar (Mean ± 95% CI / SD / SE with strict zero-baseline)
+# ---------------------------------------------------------------------------
+def cmd_grouped_bar(args) -> Dict:
+    cols = [args.x, args.value] + ([args.hue] if args.hue else [])
+    df = _load_table(Path(args.csv), args.sheet)[cols].dropna().copy()
+    df[args.value] = pd.to_numeric(df[args.value], errors="coerce")
+    df = df.dropna()
+    if len(df) < 1:
+        raise SystemExit("grouped-bar 无有效数据")
+
+    ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.2)
+    C, tok = ctx["colors"], ctx["tokens"]
+
+    x_cats = list(dict.fromkeys(df[args.x].astype(str).tolist()))
+    hue_cats = list(dict.fromkeys(df[args.hue].astype(str).tolist())) if args.hue else ["均值"]
+    nx, nh = len(x_cats), len(hue_cats)
+
+    def _err_val(arr: np.ndarray) -> float:
+        if len(arr) < 2:
+            return 0.0
+        sd = float(np.std(arr, ddof=1))
+        if args.err == "sd":
+            return sd
+        se = sd / math.sqrt(len(arr))
+        if args.err == "se":
+            return se
+        return float(stats.t.ppf(0.975, df=len(arr) - 1)) * se
+
+    fig, ax = plt.subplots(figsize=(max(6.4, min(11.0, 1.35 * nx + 1.8)), 4.6), dpi=150)
+    vc.style_sci_axes(ax, ctx, grid_axis="y")
+
+    total_w = 0.72
+    bar_w = total_w / max(nh, 1)
+    x_idx = np.arange(nx, dtype=float)
+    df_x = df[args.x].astype(str)
+    df_h = df[args.hue].astype(str) if args.hue else None
+
+    all_tops: List[float] = []
+    all_bots: List[float] = []
+    for hi, hname in enumerate(hue_cats):
+        means, errs = [], []
+        for xname in x_cats:
+            mask = (df_x == xname) & (df_h == hname) if df_h is not None else (df_x == xname)
+            arr = df.loc[mask, args.value].to_numpy(dtype=float)
+            means.append(float(np.mean(arr)) if len(arr) else 0.0)
+            errs.append(_err_val(arr))
+        offs = x_idx + (hi - (nh - 1) / 2.0) * bar_w
+        col = C[hi % len(C)]
+        ax.bar(
+            offs, means, width=bar_w * 0.90, color=col, alpha=0.88,
+            edgecolor=tok["ink_primary"], linewidth=0.55,
+            yerr=errs, capsize=3.2, error_kw=dict(ecolor=tok["ink_primary"], lw=1.0),
+            label=hname if args.hue else None, zorder=3,
+        )
+        for xi_p, mv, ev in zip(offs, means, errs):
+            top = mv + ev if mv >= 0 else mv - ev
+            all_tops.append(max(mv + ev, 0.0))
+            all_bots.append(min(mv - ev, 0.0))
+            if nx * nh <= 16:
+                ax.text(
+                    xi_p, top + (0.025 * max(abs(mv), 1.0) if mv >= 0 else -0.04 * max(abs(mv), 1.0)),
+                    f"{mv:.2f}", ha="center", va="bottom" if mv >= 0 else "top",
+                    fontsize=7.6, color=tok["ink_primary"],
+                )
+
+    y_hi = max(all_tops) * 1.18 if all_tops and max(all_tops) > 0 else 1.0
+    y_lo = min(all_bots) * 1.18 if all_bots and min(all_bots) < 0 else 0.0
+    ax.set_ylim(y_lo, y_hi)
+    if y_lo < 0:
+        ax.axhline(0.0, color=tok["ink_primary"], lw=0.9, zorder=2)
+
+    err_lbl = {"ci95": "95% CI", "sd": "SD", "se": "SE"}[args.err]
+    ax.set_xticks(x_idx)
+    ax.set_xticklabels(x_cats)
+    ax.set_ylabel(args.ylabel or f"{args.value}（均值 ± {err_lbl}）")
+    if args.hue:
+        ax.legend(loc="upper right", frameon=False, fontsize=8.4)
+    if args.title:
+        ax.set_title(args.title, loc="left", fontweight="bold", pad=10)
+    fig.tight_layout()
+
+    report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
+    plt.close(fig)
+    return report
+
+
+# ---------------------------------------------------------------------------
 # CLI Wiring
 # ---------------------------------------------------------------------------
-def _add_common(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--csv", required=True, help="真实数据路径 (.csv/.xlsx/.parquet)")
+def _add_common(p: argparse.ArgumentParser, csv_required: bool = True) -> None:
+    p.add_argument("--csv", required=csv_required, default=None, help="真实数据路径 (.csv/.xlsx/.parquet)")
     p.add_argument("--sheet", default=None, help="Excel 工作表名")
     p.add_argument("--out", required=True, help="输出文件前缀（不含后缀）")
     p.add_argument("--formats", default="png", help="输出格式，逗号分隔，如 png,svg,pdf")
@@ -841,6 +1225,43 @@ def main() -> None:
     p8.add_argument("--group", required=True)
     p8.add_argument("--ellipse", choices=("data", "mean"), default="data")
 
+    p9 = sub.add_parser("heatmap", help="相关矩阵热图（含显著性星号）或分组指标热图")
+    _add_common(p9)
+    p9.add_argument("--cols", default=None, help="相关矩阵模式：数值列名逗号分隔")
+    p9.add_argument("--method", choices=("pearson", "spearman"), default="pearson")
+    p9.add_argument("--row", default=None, help="透视矩阵模式：行字段")
+    p9.add_argument("--col", default=None, help="透视矩阵模式：列字段")
+    p9.add_argument("--value", default=None, help="透视矩阵模式：数值字段")
+    p9.add_argument("--gradient", default="blue_teal", choices=("blue_teal", "pomegranate", "ink_gray", "forest_gold"))
+
+    p10 = sub.add_parser("forest", help="效应量 / 回归系数森林图（支持直读 --regress-json）")
+    _add_common(p10, csv_required=False)
+    p10.add_argument("--regress-json", default=None, help="stat_suite.py regress --json-out 导出的 JSON")
+    p10.add_argument("--se-type", choices=("hc3", "ols"), default="hc3")
+    p10.add_argument("--include-const", action="store_true")
+    p10.add_argument("--label", default=None)
+    p10.add_argument("--estimate", default=None)
+    p10.add_argument("--low", default=None)
+    p10.add_argument("--high", default=None)
+    p10.add_argument("--ref", type=float, default=0.0, help="无效参照线（回归系数=0，OR/HR=1）")
+    p10.add_argument("--xlabel", default=None)
+
+    p11 = sub.add_parser("dumbbell", help="配对前后测哑铃图（支持 --stats paired_result.json 指纹核验）")
+    _add_common(p11)
+    p11.add_argument("--label", required=True)
+    p11.add_argument("--pre", required=True)
+    p11.add_argument("--post", required=True)
+    p11.add_argument("--stats", default=None, help="可选：stat_suite.py paired --json-out 导出的 JSON")
+    p11.add_argument("--xlabel", default=None)
+
+    p12 = sub.add_parser("grouped-bar", help="分组误差棒柱状图（均值 ± 95% CI/SD/SE，严格零基线）")
+    _add_common(p12)
+    p12.add_argument("--x", required=True)
+    p12.add_argument("--value", required=True)
+    p12.add_argument("--hue", default=None)
+    p12.add_argument("--err", choices=("ci95", "sd", "se"), default="ci95")
+    p12.add_argument("--ylabel", default=None)
+
     args = ap.parse_args()
     dispatch = {
         "raincloud": cmd_raincloud,
@@ -851,6 +1272,10 @@ def main() -> None:
         "km": cmd_km,
         "roc-pr": cmd_roc_pr,
         "pca": cmd_pca,
+        "heatmap": cmd_heatmap,
+        "forest": cmd_forest,
+        "dumbbell": cmd_dumbbell,
+        "grouped-bar": cmd_grouped_bar,
     }
     report = dispatch[args.cmd](args)
     print(json.dumps(report, ensure_ascii=False))

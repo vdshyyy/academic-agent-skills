@@ -12,7 +12,7 @@ license: MIT
 
 | 组件 | 环境要求与检查 | 正确用法 |
 |---|---|---|
-| Node.js + `docx`/`temml`/`fast-xml-parser` | 检查本技能目录下 `node_modules/` 是否存在；**缺失时先执行 `cd <SKILLS_DIR>/office-word && npm install`** | 安装完成后通过脚本路径调用 `scripts/new_doc.js` 或 `scripts/convert_paper.js`，无需全局 `npm install -g docx` |
+| Node.js + `docx`/`temml`/`fast-xml-parser` | 检查本技能目录下 `node_modules/` 是否存在；**缺失时先执行 `cd <SKILLS_DIR>/office-word && npm install`** | 安装完成后通过脚本路径调用 `scripts/new_doc.js`，无需全局 `npm install -g docx` |
 | Python 3.10+ + `pymupdf` / `lxml` | 用于 XML 校验、三线表/公式插入与 PDF 切页 PNG | 缺失时 `pip install pymupdf lxml python-docx` |
 | Word 渲染引擎（双引擎自动路由） | **Windows 装有 Microsoft Word**：默认走原生 COM（100% 忠实于 Word 分页、OMML 公式与目录域刷新）；**macOS / Linux 或无 Word**：`scripts/word_render.py` 自动优雅降级至 LibreOffice (`soffice --headless`) + `pymupdf` | 统一调用 `scripts/word_render.py`，无需手动区分操作系统（可传 `--engine com|libreoffice|auto`） |
 

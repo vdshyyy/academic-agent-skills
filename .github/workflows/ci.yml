@@ -63,7 +63,11 @@ jobs:
           inline_pat = re.compile(r"`[^`]+`")
 
           broken = []
-          targets = [Path("README.md"), Path("THIRD_PARTY_NOTICES.md")] + sorted(Path("skills").rglob("SKILL.md"))
+          targets = (
+              [Path("README.md"), Path("THIRD_PARTY_NOTICES.md")]
+              + sorted(Path("skills").rglob("SKILL.md"))
+              + sorted(p for p in Path("skills").rglob("references/*.md") if "node_modules" not in p.parts)
+          )
           for p in targets:
               if not p.exists():
                   continue
