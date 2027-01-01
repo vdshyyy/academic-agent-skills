@@ -58,6 +58,12 @@ description: >-
 
 ## 三、8 套精选模板速查表（`templates/`）
 
+> **⚡ 高频诊断图免改代码快车道（`../viz-shared/plot_cli.py`）**：回归四联诊断（`reg-diag`）与 Kaplan-Meier 生存曲线（`km`）可直接用真实 CSV 一行命令出图：
+> ```bash
+> python ../viz-shared/plot_cli.py reg-diag --csv data.csv --y y --x x1,x2 --out out/fig_regdiag --strict-qa
+> python ../viz-shared/plot_cli.py km --csv survival.csv --time time --event event --group arm --out out/fig_km --strict-qa
+> ```
+
 | 模板文件 | 图型名称 | 核心统计/排版特性 | 典型场景 |
 |---|---|---|---|
 | `s1_multipanel_asymmetric.py` | 顶刊非等比多面板组合（a/b/c/d） | `GridSpec` 非等比双栏（183mm）布局 + 统一色系跨面板证据链 | Nature/SCI 主图、数模综合结果主图 |

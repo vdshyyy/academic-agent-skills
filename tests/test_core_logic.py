@@ -453,6 +453,104 @@ class TestCoreSkillsLogic(unittest.TestCase):
         self.assertIn("方向相反", qd._build_chart_title({"constant_degenerate": False, "welch": {"inferable": True, "p_value": 0.02, "pct_reduction_g2_vs_g1": 12.0}, "consistency": {"opposite_direction": True}}))
         self.assertIn("常量退化", qd._build_chart_title({"constant_degenerate": True, "welch": {"inferable": False, "p_value": None, "pct_reduction_g2_vs_g1": 50.0}, "consistency": {"opposite_direction": None}}))
 
+    def test_plot_cli_all_8_subcommands_real_data(self):
+        """Verify unified real-data plot_cli.py executes all 8 chart subcommands with clean QA on real CSVs."""
+        try:
+            import matplotlib  # noqa: F401
+            import numpy as np
+            import pandas as pd
+            import sklearn  # noqa: F401
+            import statsmodels  # noqa: F401
+        except ImportError:
+            self.skipTest("plotting/scientific stack not installed")
+
+        cli = str(REPO_ROOT / "skills/viz-shared/plot_cli.py")
+        rng = np.random.default_rng(123)
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+
+            # 1. raincloud + --stats JSON handoff
+            df_rc = pd.DataFrame({
+                "grp": ["对照组"] * 45 + ["实验组"] * 45,
+                "cost": np.concatenate([rng.normal(410, 24, 45), rng.normal(350, 22, 45)]),
+            })
+            rc_csv = td / "rc.csv"
+            df_rc.to_csv(rc_csv, index=False)
+            st_json = td / "st.json"
+            res_st = subprocess.run(
+                [sys.executable, str(REPO_ROOT / "skills/stat-test/scripts/stat_suite.py"),
+                 "compare2", str(rc_csv), "--group", "grp", "--value", "cost", "--json-out", str(st_json)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+            )
+            self.assertEqual(res_st.returncode, 0, res_st.stderr)
+
+            # 2. ranked-bar
+            rb_csv = td / "rb.csv"
+            pd.DataFrame({"scheme": ["方案A", "方案B", "方案C", "方案D", "方案E"], "score": [92.4, 86.1, 78.5, 71.2, 64.0]}).to_csv(rb_csv, index=False)
+
+            # 3. tornado
+            tn_csv = td / "tn.csv"
+            pd.DataFrame({
+                "param": ["储能容量", "峰谷价差", "光伏装机", "充放效率", "惩罚倍率"],
+                "low": [92.0, 95.0, 96.5, 97.2, 98.5],
+                "high": [112.0, 108.5, 104.0, 102.4, 101.8],
+            }).to_csv(tn_csv, index=False)
+
+            # 4 & 5. scatter-reg & reg-diag
+            x1 = np.linspace(1.0, 10.0, 48)
+            x2 = rng.normal(0, 1.5, 48)
+            y_r = 2.0 + 1.8 * x1 - 0.7 * x2 + rng.normal(0, 1.1, 48)
+            rg_csv = td / "rg.csv"
+            pd.DataFrame({"x1": x1, "x2": x2, "y": y_r, "grp": ["北区"] * 24 + ["南区"] * 24}).to_csv(rg_csv, index=False)
+
+            # 6. km
+            km_csv = td / "km.csv"
+            pd.DataFrame({
+                "time": np.concatenate([rng.exponential(38, 50), rng.exponential(22, 50)]).clip(1, 60),
+                "event": rng.binomial(1, 0.78, 100),
+                "arm": ["干预组"] * 50 + ["对照组"] * 50,
+            }).to_csv(km_csv, index=False)
+
+            # 7. roc-pr
+            y_bin = rng.binomial(1, 0.35, 180)
+            roc_csv = td / "roc.csv"
+            pd.DataFrame({
+                "y": y_bin,
+                "XGBoost": np.clip(y_bin * 0.55 + rng.normal(0.25, 0.22, 180), 0.01, 0.99),
+                "Logistic": np.clip(y_bin * 0.38 + rng.normal(0.30, 0.25, 180), 0.01, 0.99),
+            }).to_csv(roc_csv, index=False)
+
+            # 8. pca (test both data and mean ellipses)
+            f_mat = np.vstack([
+                rng.normal([2.0, 1.8, -1.5, 1.2], 0.9, (30, 4)),
+                rng.normal([-1.8, -1.5, 1.7, -1.0], 0.9, (30, 4)),
+            ])
+            pca_csv = td / "pca.csv"
+            df_pca = pd.DataFrame(f_mat, columns=["研发", "效率", "能耗", "碳排"])
+            df_pca["cluster"] = ["低碳区"] * 30 + ["高耗区"] * 30
+            df_pca.to_csv(pca_csv, index=False)
+
+            jobs = [
+                ["raincloud", "--csv", str(rc_csv), "--group", "grp", "--value", "cost", "--stats", str(st_json), "--out", str(td / "01_rc"), "--title", "两组日均成本分布对比"],
+                ["ranked-bar", "--csv", str(rb_csv), "--label", "scheme", "--value", "score", "--mode", "sort", "--out", str(td / "02_rb"), "--title", "五套方案综合评分排序"],
+                ["tornado", "--csv", str(tn_csv), "--label", "param", "--low", "low", "--high", "high", "--baseline", "100", "--out", str(td / "03_tn"), "--title", "关键参数敏感性龙卷风分析"],
+                ["scatter-reg", "--csv", str(rg_csv), "--x", "x1", "--y", "y", "--group", "grp", "--out", str(td / "04_sr"), "--title", "自变量与响应值回归趋势"],
+                ["reg-diag", "--csv", str(rg_csv), "--y", "y", "--x", "x1,x2", "--out", str(td / "05_rd"), "--title", "多元线性回归四联诊断"],
+                ["km", "--csv", str(km_csv), "--time", "time", "--event", "event", "--group", "arm", "--out", str(td / "06_km"), "--title", "Kaplan-Meier 生存分析"],
+                ["roc-pr", "--csv", str(roc_csv), "--y-true", "y", "--score-cols", "XGBoost,Logistic", "--out", str(td / "07_rp"), "--title", "多模型 ROC 与 PR 性能对比"],
+                ["pca", "--csv", str(pca_csv), "--features", "研发,效率,能耗,碳排", "--group", "cluster", "--ellipse", "mean", "--out", str(td / "08_pca"), "--title", "PCA 双标图（Hotelling T² 均值椭圆）"],
+            ]
+            for j in jobs:
+                res = subprocess.run(
+                    [sys.executable, cli, *j, "--strict-qa"],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
+                )
+                self.assertEqual(res.returncode, 0, f"plot_cli {j[0]} failed:\nSTDOUT:{res.stdout}\nSTDERR:{res.stderr}")
+                rep = json.loads(res.stdout.strip().splitlines()[-1])
+                self.assertNotEqual(rep["qa"]["status"], "FAIL", f"{j[0]} QA FAIL: {rep}")
+                png = Path(rep["files"]["png"])
+                self.assertTrue(png.is_file() and png.stat().st_size > 10_000, f"Missing/tiny PNG for {j[0]}")
+
     def test_doctor_json_output(self):
         """doctor.py --json must always emit valid structured JSON without crashing."""
         res = subprocess.run(

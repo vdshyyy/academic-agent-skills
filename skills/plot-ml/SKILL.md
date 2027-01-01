@@ -49,6 +49,12 @@ description: >-
 
 ## 三、标准调用方式
 
+> **⚡ 高频 ML 图免改代码快车道（`../viz-shared/plot_cli.py`）**：多模型 ROC+PR（`roc-pr`）与敏感性龙卷风（`tornado`）可直接用真实 CSV 一行命令出图：
+> ```bash
+> python ../viz-shared/plot_cli.py roc-pr --csv preds.csv --y-true y --score-cols XGBoost,Logistic --out out/fig_rocpr --strict-qa
+> python ../viz-shared/plot_cli.py tornado --csv sens.csv --label param --low low --high high --baseline 100 --out out/fig_tornado --strict-qa
+> ```
+
 模板只读不覆盖，始终复制到任务目录并替换真实预测/特征数据：
 
 ```python

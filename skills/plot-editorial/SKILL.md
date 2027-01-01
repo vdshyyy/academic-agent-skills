@@ -39,6 +39,14 @@ description: >-
 
 ## 二、目录结构与核心入口
 
+> **⚡ 高频单图免改代码快车道（`../viz-shared/plot_cli.py`）**：常规**半边云雨图（`raincloud`，直连 `--stats stat_result.json`）**、**排序/突出水平柱（`ranked-bar`）**、**回归散点（`scatter-reg`）**可直接一行命令喂入真实 CSV 出图，无需复制改源码：
+> ```bash
+> python ../viz-shared/plot_cli.py raincloud --csv cleaned.csv --group group --value daily_cost_yuan --stats stat_result.json --out out/fig1 --strict-qa
+> python ../viz-shared/plot_cli.py ranked-bar --csv scores.csv --label scheme --value score --mode sort --out out/fig2 --strict-qa
+> python ../viz-shared/plot_cli.py scatter-reg --csv data.csv --x x1 --y y --out out/fig3 --strict-qa
+> ```
+> 复杂定制版式（如 `T5` 四格闭环、双层折线或杂志级大标题排版）再复制下方 `templates/` 修改。
+
 ```text
 plot-editorial/
 ├── SKILL.md                          # 本规范与选型入口

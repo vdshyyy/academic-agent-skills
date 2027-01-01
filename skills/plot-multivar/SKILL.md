@@ -33,7 +33,7 @@ description: >-
 
 | 模板文件 | 图型名称 | 核心统计/视觉特性 | 适用场景 |
 |---|---|---|---|
-| `mv1_pca_biplot_ellipse.py` | PCA 双标图（置信椭圆 + 边际 + 载荷） | 精确协方差特征分解 95% 置信椭圆 + 上/右分组 KDE 边际密度 + 标准化载荷箭头与描边标注 | 降维聚类分组区分度与主驱动变量解释 |
+| `mv1_pca_biplot_ellipse.py` | PCA 双标图（数据聚集/均值椭圆 + 边际 + 载荷） | 区分 95% 正态数据聚集椭圆（`kind="data"`）与 Hotelling $T^2$ 总体均值置信椭圆（`kind="mean"`）+ 上/右分组 KDE 边际密度 + 载荷箭头 | 降维聚类分组区分度与主驱动变量解释 |
 | `mv2_clustermap_annotated.py` | 分层聚类热图（Clustermap） | `scipy.cluster.hierarchy` 行/列双向树状图 + 顶部分组注释色带 + 0 居中发散热图（类 `PyComplexHeatmap`） | 高维多特征样本分群与共表达模式 |
 | `mv3_mantel_network_heatmap.py` | Mantel 检验网络相关热图 | 右上三角环境相关色块/面积矩阵 + 左下角响应因子弧线连接（线宽=Mantel $r$，线色=显著性 $p$） | 多环境变量与多响应指标联动机制（顶刊高频） |
 | `mv4_split_diagonal_corrmat.py` | 双指标对角分割三角热图 | 上三角色块+数值、下三角面积气泡+BH-FDR 显著性星号、对角线直标变量名 | 两组对照相关矩阵对比或 Pearson/Spearman 双呈现 |
@@ -46,6 +46,11 @@ description: >-
 ---
 
 ## 三、标准调用方式
+
+> **⚡ PCA 双标图免改代码快车道（`../viz-shared/plot_cli.py`）**：可直接指定 `--ellipse data|mean` 从真实 CSV 一行出图：
+> ```bash
+> python ../viz-shared/plot_cli.py pca --csv data.csv --features f1,f2,f3,f4 --group cluster --ellipse data --out out/fig_pca --strict-qa
+> ```
 
 模板只读不覆盖，始终复制到任务目录并替换为真实数据与真实统计计算（相关系数、p 值、FDR、PCA 载荷、Mantel 置换检验均由代码真实计算）：
 

@@ -1,0 +1,787 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+plot_cli.py — Unified Real-Data CLI for the 8 Highest-Frequency Academic Charts.
+
+Directly consumes real CSV/Excel/Parquet tables (and optional `stat_suite.py --json-out`
+structured JSON) without copying or editing demo templates. Shares `viz_core.py` palettes,
+monotonic gradients, publication typography, and deterministic QA (`audit_figure`).
+
+Subcommands:
+  raincloud   : Half-violin + boxplot + raw jitter comparison (supports --stats stat_result.json)
+  ranked-bar  : Horizontal ranked bar (mode='sort' monotonic gradient | mode='highlight' focus-1)
+  tornado     : Sensitivity / ablation tornado chart (left translucent bordered, right solid)
+  scatter-reg : Scatter plot with OLS fit, 95% CI band & R^2/p annotation (optional --group)
+  reg-diag    : 4-panel OLS regression diagnostics (Residuals, Q-Q, Scale-Location, Leverage/Cook)
+  km          : Kaplan-Meier survival curves + 95% Greenwood CI + risk table + asymptotic log-rank
+  roc-pr      : Multi-model ROC + Precision-Recall dual-panel curves (AUC / AP)
+  pca         : PCA biplot + marginal KDEs + explicit data-concentration vs Hotelling T^2 mean ellipse
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.gridspec as gridspec
+import matplotlib.patches as mpatches
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+import viz_core as vc
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+except Exception:
+    pass
+
+
+def _load_table(path: Path, sheet: Optional[str] = None) -> pd.DataFrame:
+    ext = path.suffix.lower()
+    if ext in (".xlsx", ".xls"):
+        return pd.read_excel(path, sheet_name=sheet or 0)
+    if ext == ".parquet":
+        return pd.read_parquet(path)
+    for enc in ("utf-8-sig", "utf-8", "gb18030", "gbk"):
+        try:
+            return pd.read_csv(path, encoding=enc)
+        except UnicodeDecodeError:
+            continue
+    return pd.read_csv(path, encoding="utf-8", errors="replace")
+
+
+def _parse_formats(fmt_str: str) -> Tuple[str, ...]:
+    return tuple(f.strip().lstrip(".").lower() for f in fmt_str.split(",") if f.strip()) or ("png",)
+
+
+def _fmt_p_short(p: Optional[float]) -> str:
+    if p is None or not math.isfinite(float(p)):
+        return "p = N/A"
+    return "p < 0.001" if p < 0.001 else f"p = {p:.3f}"
+
+
+# ---------------------------------------------------------------------------
+# 1. raincloud
+# ---------------------------------------------------------------------------
+def cmd_raincloud(args) -> Dict:
+    df = _load_table(Path(args.csv), args.sheet)[[args.group, args.value]].dropna()
+    ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.5)
+    C = ctx["colors"]
+    tok = ctx["tokens"]
+
+    stat_json = None
+    if args.stats:
+        stat_json = json.loads(Path(args.stats).read_text(encoding="utf-8"))
+        groups = [g["name"] for g in stat_json.get("groups", []) if g["name"] in set(df[args.group].astype(str))]
+    else:
+        groups = list(dict.fromkeys(df[args.group].astype(str).tolist()))
+    if len(groups) < 2:
+        raise SystemExit(f"raincloud 至少需要 2 个分组，当前仅 {len(groups)} 个")
+
+    df_str_g = df[args.group].astype(str)
+    vals_by_g = [df.loc[df_str_g == g, args.value].to_numpy(dtype=float) for g in groups]
+
+    w_fig = max(6.8, 2.7 * len(groups) + 1.8)
+    fig, ax = plt.subplots(figsize=(min(w_fig, 12.0), 4.8), dpi=150)
+    vc.style_sci_axes(ax, ctx, grid_axis="y")
+    rng = np.random.default_rng(7)
+
+    all_vals = np.concatenate(vals_by_g)
+    ymin, ymax = float(all_vals.min()), float(all_vals.max())
+    span = max(ymax - ymin, 1e-6)
+
+    for idx, (gname, vals) in enumerate(zip(groups, vals_by_g)):
+        col = C[idx % len(C)]
+        # Right half-violin KDE (skip gracefully if constant or n < 3)
+        if len(vals) >= 3 and float(np.ptp(vals)) > 1e-12:
+            kde = stats.gaussian_kde(vals)
+            pad_k = max(float(np.std(vals, ddof=1)) * 1.1, span * 0.14)
+            ys = np.linspace(vals.min() - pad_k, vals.max() + pad_k, 220)
+            dens = kde(ys)
+            dens_s = dens / max(float(dens.max()), 1e-12) * 0.28
+            ax.fill_betweenx(ys, idx + 0.06, idx + 0.06 + dens_s, color=col, alpha=0.22, zorder=2)
+            ax.plot(idx + 0.06 + dens_s, ys, color=col, lw=1.35, zorder=3)
+
+        # Center boxplot
+        ax.boxplot(
+            [vals],
+            positions=[idx],
+            widths=0.085,
+            patch_artist=True,
+            showfliers=False,
+            zorder=4,
+            boxprops=dict(facecolor=col, edgecolor=tok["ink_primary"], lw=0.9, alpha=0.86),
+            medianprops=dict(color="#FFFFFF", lw=1.8),
+            whiskerprops=dict(color=tok["ink_primary"], lw=1.0),
+            capprops=dict(color=tok["ink_primary"], lw=1.0),
+        )
+        # Left raw jitter points
+        jitter = rng.uniform(-0.22, -0.09, size=len(vals))
+        ax.scatter(idx + jitter, vals, s=16, color=col, alpha=0.48, edgecolors="none", zorder=3)
+
+    # Significance / inference annotation for 2 groups (direct from --stats JSON if supplied)
+    y_top = ymax + span * 0.12
+    if len(groups) == 2:
+        brk_text = None
+        if stat_json is not None and stat_json.get("command") == "compare2":
+            welch = stat_json["welch"]
+            eff = stat_json["effect_size"]
+            if welch.get("inferable") and eff.get("defined"):
+                d_lo, d_hi = eff["cohen_d_ci95"]
+                brk_text = (
+                    f"Welch t = {welch['t']:.2f}, {_fmt_p_short(welch['p_value'])} | "
+                    f"Cohen's d = {eff['cohen_d']:+.2f} (95% CI [{d_lo:+.2f}, {d_hi:+.2f}])"
+                )
+            else:
+                brk_text = f"均值差 Δ = {welch['mean_diff']:+.2f}（参数推断不可用：退化或样本不足）"
+        elif len(vals_by_g[0]) >= 2 and len(vals_by_g[1]) >= 2:
+            x, y = vals_by_g[0], vals_by_g[1]
+            vx, vy = float(np.var(x, ddof=1)), float(np.var(y, ddof=1))
+            if vx > 0 or vy > 0:
+                tres = stats.ttest_ind(x, y, equal_var=False)
+                sp = math.sqrt(((len(x) - 1) * vx + (len(y) - 1) * vy) / (len(x) + len(y) - 2))
+                d_v = (float(x.mean()) - float(y.mean())) / sp if sp > 0 else float("nan")
+                brk_text = f"Welch t = {tres.statistic:.2f}, {_fmt_p_short(float(tres.pvalue))}, d = {d_v:+.2f}"
+        if brk_text:
+            h_brk = span * 0.04
+            vc.add_sig_bracket(ax, 0.0, 1.0, ymax + span * 0.10, h_brk, brk_text, ctx, fontsize=8.4)
+            y_top = ymax + span * 0.25
+
+    tick_labels = []
+    if stat_json is not None and stat_json.get("command") == "compare2":
+        gmap = {g["name"]: g for g in stat_json["groups"]}
+        for g in groups:
+            gm = gmap.get(g)
+            tick_labels.append(f"{g}\n(n={gm['n']}, M={gm['mean']:.2f})" if gm else g)
+    else:
+        for g, arr in zip(groups, vals_by_g):
+            tick_labels.append(f"{g}\n(n={len(arr)}, M={float(arr.mean()):.2f})")
+
+    ax.set_xticks(range(len(groups)))
+    ax.set_xticklabels(tick_labels)
+    ax.set_xlim(-0.42, len(groups) - 0.52)
+    ax.set_ylim(ymin - span * 0.09, y_top)
+    ax.set_ylabel(args.ylabel or args.value)
+    if args.title:
+        ax.set_title(args.title, loc="left", fontweight="bold", pad=10)
+    fig.tight_layout()
+
+    report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
+    plt.close(fig)
+    return report
+
+
+# ---------------------------------------------------------------------------
+# 2. ranked-bar
+# ---------------------------------------------------------------------------
+def cmd_ranked_bar(args) -> Dict:
+    df = _load_table(Path(args.csv), args.sheet)[[args.label, args.value]].dropna().copy()
+    df[args.value] = pd.to_numeric(df[args.value], errors="coerce")
+    df = df.dropna().sort_values(args.value, ascending=False).reset_index(drop=True)
+    if df.empty:
+        raise SystemExit("ranked-bar 输入表无有效数值记录")
+
+    ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.2)
+    C = ctx["colors"]
+    tok = ctx["tokens"]
+
+    labels = df[args.label].astype(str).tolist()
+    vals = df[args.value].to_numpy(dtype=float)
+    n = len(vals)
+
+    fig, ax = plt.subplots(figsize=vc.adaptive_figsize(n, base_width=7.8, row_height=0.38, min_height=4.2), dpi=150)
+    vc.style_sci_axes(ax, ctx, grid_axis="x")
+
+    # Plot largest at top
+    labels_rev = labels[::-1]
+    vals_rev = vals[::-1]
+    y_pos = np.arange(n)
+
+    if args.mode == "highlight":
+        k_top = max(1, int(args.highlight_top))
+        bar_cols = [C[0] if (n - 1 - i) < k_top else "#C8CCD4" for i in range(n)]
+    else:
+        # Monotonic gradient strictly mapping higher value -> deeper color
+        bar_cols = vc.sequential_bar_colors(vals_rev, ctx=ctx, gradient=args.gradient)
+
+    ax.barh(y_pos, vals_rev, height=0.64, color=bar_cols, edgecolor="none", zorder=3)
+    vmax = float(np.max(np.abs(vals_rev))) if n else 1.0
+    pad = max(vmax * 0.02, 1e-6)
+    for yp, v in zip(y_pos, vals_rev):
+        ha = "left" if v >= 0 else "right"
+        x_txt = v + pad if v >= 0 else v - pad
+        ax.text(x_txt, yp, f"{v:.2f}", va="center", ha=ha, fontsize=8.4, color=tok["ink_primary"])
+
+    ax.set_yticks(y_pos)
+    ax.set_yticklabels(labels_rev)
+    if float(vals_rev.min()) >= 0:
+        ax.set_xlim(0.0, vmax * 1.18)
+    else:
+        ax.axvline(0.0, color=tok["spine"], lw=0.9)
+        ax.set_xlim(float(vals_rev.min()) * 1.20, float(vals_rev.max()) * 1.20)
+    ax.set_xlabel(args.xlabel or args.value)
+    if args.title:
+        ax.set_title(args.title, loc="left", fontweight="bold", pad=10)
+    fig.tight_layout()
+
+    report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
+    plt.close(fig)
+    return report
+
+
+# ---------------------------------------------------------------------------
+# 3. tornado
+# ---------------------------------------------------------------------------
+def cmd_tornado(args) -> Dict:
+    df = _load_table(Path(args.csv), args.sheet)[[args.label, args.low, args.high]].dropna().copy()
+    df[args.low] = pd.to_numeric(df[args.low], errors="coerce")
+    df[args.high] = pd.to_numeric(df[args.high], errors="coerce")
+    df = df.dropna()
+    base = float(args.baseline)
+    df["_swing"] = (df[args.high] - df[args.low]).abs()
+    df = df.sort_values("_swing", ascending=True).reset_index(drop=True)  # largest at top
+
+    ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.2)
+    tok = ctx["tokens"]
+    n = len(df)
+    fig, ax = plt.subplots(figsize=vc.adaptive_figsize(n, base_width=8.2, row_height=0.42, min_height=4.2), dpi=150)
+    vc.style_sci_axes(ax, ctx, grid_axis="x")
+
+    swings = df["_swing"].to_numpy(dtype=float)
+    grad_cols = vc.sequential_bar_colors(swings, ctx=ctx, gradient=args.gradient)
+    y_pos = np.arange(n)
+
+    low_deltas = df[args.low].to_numpy(dtype=float) - base
+    high_deltas = df[args.high].to_numpy(dtype=float) - base
+    max_abs = max(float(np.max(np.abs(low_deltas))), float(np.max(np.abs(high_deltas))), 1e-6)
+
+    for i, (ld, hd, col) in enumerate(zip(low_deltas, high_deltas, grad_cols)):
+        rgb = col[:3]
+        # Left side (low perturbation): translucent fill + crisp dark border
+        ax.barh(i, ld, left=base, height=0.58, facecolor=(rgb[0], rgb[1], rgb[2], 0.28), edgecolor=(rgb[0], rgb[1], rgb[2], 0.95), lw=1.1, zorder=3)
+        # Right side (high perturbation): solid fill
+        ax.barh(i, hd, left=base, height=0.58, facecolor=(rgb[0], rgb[1], rgb[2], 0.92), edgecolor="none", zorder=3)
+        ax.text(base + ld - max_abs * 0.03 * (1 if ld < 0 else -1), i, f"{ld:+.2f}",
+                va="center", ha="right" if ld < 0 else "left", fontsize=8.0, color=tok["ink_secondary"])
+        ax.text(base + hd + max_abs * 0.03 * (1 if hd >= 0 else -1), i, f"{hd:+.2f}",
+                va="center", ha="left" if hd >= 0 else "right", fontsize=8.0, color=tok["ink_primary"], fontweight="bold")
+
+    ax.axvline(base, color=tok["ink_primary"], ls="--", lw=1.0, zorder=4)
+    ax.set_yticks(y_pos)
+    ax.set_yticklabels(df[args.label].astype(str).tolist())
+    ax.set_xlim(base - max_abs * 1.28, base + max_abs * 1.28)
+    ax.set_xlabel(args.xlabel or f"指标变化（基准值 = {base:.2f}）")
+    top_c = grad_cols[-1][:3]
+    leg_l = mpatches.Patch(facecolor=(top_c[0], top_c[1], top_c[2], 0.28), edgecolor=(top_c[0], top_c[1], top_c[2], 0.95), lw=1.1, label="负向扰动（描框）")
+    leg_r = mpatches.Patch(facecolor=(top_c[0], top_c[1], top_c[2], 0.92), edgecolor="none", label="正向扰动（实心）")
+    ax.legend(handles=[leg_l, leg_r], loc="lower right", frameon=False, fontsize=8.2)
+    if args.title:
+        ax.set_title(args.title, loc="left", fontweight="bold", pad=10)
+    fig.tight_layout()
+
+    report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
+    plt.close(fig)
+    return report
+
+
+# ---------------------------------------------------------------------------
+# 4. scatter-reg
+# ---------------------------------------------------------------------------
+def cmd_scatter_reg(args) -> Dict:
+    cols = [args.x, args.y] + ([args.group] if args.group else [])
+    df = _load_table(Path(args.csv), args.sheet)[cols].dropna().copy()
+    x = pd.to_numeric(df[args.x], errors="coerce").to_numpy(dtype=float)
+    y = pd.to_numeric(df[args.y], errors="coerce").to_numpy(dtype=float)
+    ok = np.isfinite(x) & np.isfinite(y)
+    df, x, y = df.loc[ok].reset_index(drop=True), x[ok], y[ok]
+    if len(x) < 3:
+        raise SystemExit("scatter-reg 至少需要 3 个有效观测点")
+
+    ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.5)
+    C, MK, tok = ctx["colors"], ctx["markers"], ctx["tokens"]
+
+    fig, ax = plt.subplots(figsize=(7.2, 4.9), dpi=150)
+    vc.style_sci_axes(ax, ctx, grid_axis="both")
+
+    if args.group:
+        for idx, gname in enumerate(dict.fromkeys(df[args.group].astype(str))):
+            m = df[args.group].astype(str).to_numpy() == gname
+            ax.scatter(x[m], y[m], s=32, color=C[idx % len(C)], marker=MK[idx % len(MK)],
+                       alpha=0.80, edgecolors="white", lw=0.45, label=f"{gname} (n={int(m.sum())})", zorder=4)
+    else:
+        ax.scatter(x, y, s=30, color=C[0], alpha=0.72, edgecolors="white", lw=0.45, zorder=4)
+
+    # OLS fit + 95% mean confidence band
+    lr = stats.linregress(x, y)
+    xg = np.linspace(float(x.min()), float(x.max()), 200)
+    yg = lr.intercept + lr.slope * xg
+    resid = y - (lr.intercept + lr.slope * x)
+    s_err = math.sqrt(float(np.sum(resid ** 2)) / max(len(x) - 2, 1))
+    t_crit = float(stats.t.ppf(0.975, df=max(len(x) - 2, 1)))
+    sxx = float(np.sum((x - x.mean()) ** 2))
+    ci_half = t_crit * s_err * np.sqrt(1.0 / len(x) + (xg - x.mean()) ** 2 / max(sxx, 1e-12))
+
+    fit_col = tok["ink_primary"] if args.group else C[1]
+    ax.fill_between(xg, yg - ci_half, yg + ci_half, color=fit_col, alpha=0.14, zorder=2)
+    ax.plot(xg, yg, color=fit_col, lw=1.8, label=f"OLS 拟合 (R²={lr.rvalue**2:.3f}, {_fmt_p_short(lr.pvalue)})", zorder=5)
+
+    ax.set_xlabel(args.xlabel or args.x)
+    ax.set_ylabel(args.ylabel or args.y)
+    ax.legend(loc="best", frameon=False, fontsize=8.3)
+    if args.title:
+        ax.set_title(args.title, loc="left", fontweight="bold", pad=10)
+    fig.tight_layout()
+
+    report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
+    plt.close(fig)
+    return report
+
+
+# ---------------------------------------------------------------------------
+# 5. reg-diag (4-panel OLS diagnostics)
+# ---------------------------------------------------------------------------
+def cmd_reg_diag(args) -> Dict:
+    import statsmodels.api as sm
+
+    x_cols = [c.strip() for c in args.x.split(",") if c.strip()]
+    df = _load_table(Path(args.csv), args.sheet)[[args.y] + x_cols].dropna()
+    y = df[args.y].astype(float)
+    X = sm.add_constant(df[x_cols].astype(float))
+    ols = sm.OLS(y, X).fit()
+    infl = ols.get_influence()
+
+    fitted = np.asarray(ols.fittedvalues, dtype=float)
+    resid = np.asarray(ols.resid, dtype=float)
+    std_resid = np.asarray(infl.resid_studentized_internal, dtype=float)
+    leverage = np.asarray(infl.hat_matrix_diag, dtype=float)
+    cooks_d = np.asarray(infl.cooks_distance[0], dtype=float)
+
+    ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=8.8)
+    C, tok = ctx["colors"], ctx["tokens"]
+
+    fig, axes = plt.subplots(2, 2, figsize=vc.journal_figsize("nature", "double", height_ratio=0.72, scale=1.18), dpi=150)
+    (ax1, ax2), (ax3, ax4) = axes
+
+    # (a) Residuals vs Fitted
+    vc.style_sci_axes(ax1, ctx, grid_axis="both")
+    ax1.axhline(0, color=tok["ink_muted"], ls="--", lw=0.9)
+    ax1.scatter(fitted, resid, s=22, color=C[0], alpha=0.68, edgecolors="white", lw=0.35)
+    ax1.set_xlabel("拟合值")
+    ax1.set_ylabel("残差")
+    vc.add_panel_label(ax1, "a", ctx, x=-0.16, y=1.06)
+
+    # (b) Normal Q-Q
+    vc.style_sci_axes(ax2, ctx, grid_axis="both")
+    (osm, osr), (slope, intercept, _) = stats.probplot(std_resid, dist="norm")
+    ax2.scatter(osm, osr, s=22, color=C[0], alpha=0.68, edgecolors="white", lw=0.35)
+    ax2.plot(osm, slope * osm + intercept, color=C[1], ls="--", lw=1.4)
+    ax2.set_xlabel("理论正态分位数")
+    ax2.set_ylabel("标准化残差")
+    vc.add_panel_label(ax2, "b", ctx, x=-0.16, y=1.06)
+
+    # (c) Scale-Location
+    vc.style_sci_axes(ax3, ctx, grid_axis="both")
+    sqrt_r = np.sqrt(np.abs(std_resid))
+    ax3.scatter(fitted, sqrt_r, s=22, color=C[2], alpha=0.70, edgecolors="white", lw=0.35)
+    order_f = np.argsort(fitted)
+    if len(fitted) >= 6:
+        k_win = max(3, len(fitted) // 6)
+        smooth = pd.Series(sqrt_r[order_f]).rolling(k_win, center=True, min_periods=1).mean().to_numpy()
+        ax3.plot(fitted[order_f], smooth, color=C[1], lw=1.5)
+    ax3.set_xlabel("拟合值")
+    ax3.set_ylabel(r"$\sqrt{|\mathrm{标准化残差}|}$")
+    vc.add_panel_label(ax3, "c", ctx, x=-0.16, y=1.06)
+
+    # (d) Residuals vs Leverage (sized by Cook's D)
+    vc.style_sci_axes(ax4, ctx, grid_axis="both")
+    ax4.axhline(0, color=tok["ink_muted"], ls="--", lw=0.9)
+    sizes = 18.0 + 260.0 * (cooks_d / max(float(cooks_d.max()), 1e-6))
+    ax4.scatter(leverage, std_resid, s=sizes, color=C[3], alpha=0.55, edgecolors=tok["ink_primary"], lw=0.45)
+    ax4.set_xlabel("杠杆值 (Leverage)")
+    ax4.set_ylabel("标准化残差")
+    vc.add_panel_label(ax4, "d", ctx, x=-0.16, y=1.06)
+
+    if args.title:
+        fig.suptitle(args.title, x=0.04, ha="left", fontweight="bold", fontsize=11.0, y=0.99)
+    fig.tight_layout(rect=(0, 0, 1, 0.96 if args.title else 1.0))
+
+    report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
+    plt.close(fig)
+    return report
+
+
+# ---------------------------------------------------------------------------
+# 6. km (Kaplan-Meier + Risk Table + Asymptotic Log-Rank)
+# ---------------------------------------------------------------------------
+def _km_curve(times: np.ndarray, events: np.ndarray):
+    order = np.argsort(times)
+    t_s, e_s = times[order], events[order].astype(int)
+    t_out, s_out, lo_out, hi_out, cen_t, cen_s = [0.0], [1.0], [1.0], [1.0], [], []
+    surv, g_sum, n_risk = 1.0, 0.0, len(t_s)
+    for ut in np.unique(t_s):
+        mask = t_s == ut
+        d_i = int(np.sum(e_s[mask] == 1))
+        c_i = int(np.sum(e_s[mask] == 0))
+        if d_i > 0 and n_risk > 0:
+            surv *= (1.0 - d_i / n_risk)
+            if n_risk > d_i:
+                g_sum += d_i / (n_risk * (n_risk - d_i))
+            se = surv * math.sqrt(g_sum)
+            t_out.append(float(ut))
+            s_out.append(surv)
+            lo_out.append(max(0.0, surv - 1.96 * se))
+            hi_out.append(min(1.0, surv + 1.96 * se))
+        if c_i > 0:
+            cen_t.append(float(ut))
+            cen_s.append(surv)
+        n_risk -= (d_i + c_i)
+    return (np.array(t_out), np.array(s_out), np.array(lo_out), np.array(hi_out), np.array(cen_t), np.array(cen_s))
+
+
+def _asymptotic_logrank(t1: np.ndarray, e1: np.ndarray, t2: np.ndarray, e2: np.ndarray) -> Tuple[float, float]:
+    all_t = np.unique(np.concatenate([t1[e1 == 1], t2[e2 == 1]]))
+    o1, ex1, var = 0.0, 0.0, 0.0
+    for ut in all_t:
+        n1, n2 = float(np.sum(t1 >= ut)), float(np.sum(t2 >= ut))
+        n = n1 + n2
+        if n <= 1:
+            continue
+        d1 = float(np.sum((t1 == ut) & (e1 == 1)))
+        d2 = float(np.sum((t2 == ut) & (e2 == 1)))
+        d = d1 + d2
+        o1 += d1
+        ex1 += n1 * d / n
+        var += (n1 * n2 * d * (n - d)) / (n ** 2 * (n - 1.0))
+    chi2 = (o1 - ex1) ** 2 / max(var, 1e-12)
+    return chi2, float(stats.chi2.sf(chi2, df=1))
+
+
+def cmd_km(args) -> Dict:
+    df = _load_table(Path(args.csv), args.sheet)[[args.time, args.event, args.group]].dropna().copy()
+    groups = list(dict.fromkeys(df[args.group].astype(str).tolist()))
+    if len(groups) < 2:
+        raise SystemExit("km 至少需要 2 个分组")
+
+    ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.0)
+    C, LS, tok = ctx["colors"], ctx["linestyles"], ctx["tokens"]
+
+    fig = plt.figure(figsize=(7.6, 5.4), dpi=150)
+    gs = gridspec.GridSpec(2, 1, figure=fig, height_ratios=[4.2, 1.3], hspace=0.22)
+    ax = fig.add_subplot(gs[0])
+    ax_tbl = fig.add_subplot(gs[1], sharex=ax)
+    vc.style_sci_axes(ax, ctx, grid_axis="y")
+
+    max_t = float(pd.to_numeric(df[args.time], errors="coerce").max())
+    ticks = np.linspace(0.0, max_t, 6)
+    grp_arrays = []
+    for idx, gname in enumerate(groups):
+        sub = df.loc[df[args.group].astype(str) == gname]
+        t_arr = sub[args.time].to_numpy(dtype=float)
+        e_arr = sub[args.event].to_numpy(dtype=int)
+        grp_arrays.append((gname, t_arr, e_arr))
+        ts, ss, lo, hi, ct, cs = _km_curve(t_arr, e_arr)
+        col = C[idx % len(C)]
+        ax.step(ts, ss, where="post", color=col, ls=LS[idx % len(LS)], lw=1.9, label=f"{gname} (n={len(t_arr)})", zorder=4)
+        ax.fill_between(ts, lo, hi, step="post", color=col, alpha=0.14, zorder=2)
+        if len(ct):
+            ax.scatter(ct, cs, marker="|", s=42, color=col, lw=1.1, zorder=5)
+
+    if len(grp_arrays) == 2:
+        chi2_v, p_lr = _asymptotic_logrank(grp_arrays[0][1], grp_arrays[0][2], grp_arrays[1][1], grp_arrays[1][2])
+        ax.text(
+            0.03, 0.08,
+            f"Asymptotic Log-rank χ² = {chi2_v:.2f}, {_fmt_p_short(p_lr)}\n竖线为删失；阴影为 95% Greenwood CI",
+            transform=ax.transAxes, fontsize=8.2, color=tok["ink_primary"],
+            bbox=dict(boxstyle="round,pad=0.35", facecolor=tok["panel"], edgecolor=tok["grid"], lw=0.8),
+        )
+
+    ax.set_ylim(-0.02, 1.05)
+    ax.set_ylabel("生存概率 S(t)")
+    ax.legend(loc="upper right", frameon=False, fontsize=8.5)
+    if args.title:
+        ax.set_title(args.title, loc="left", fontweight="bold", pad=10)
+
+    # Risk table
+    ax_tbl.axis("off")
+    ax_tbl.set_ylim(-0.5, len(grp_arrays) + 0.3)
+    ax_tbl.text(-0.02, len(grp_arrays) - 0.15, "风险人数", transform=ax_tbl.get_yaxis_transform(),
+                ha="right", va="center", fontsize=8.2, fontweight="bold", color=tok["ink_primary"])
+    for idx, (gname, t_arr, _) in enumerate(grp_arrays):
+        row_y = len(grp_arrays) - 1 - idx
+        ax_tbl.text(-0.02, row_y, gname[:12], transform=ax_tbl.get_yaxis_transform(),
+                    ha="right", va="center", fontsize=8.0, color=C[idx % len(C)], fontweight="bold")
+        for tk in ticks:
+            n_at = int(np.sum(t_arr >= tk))
+            ax_tbl.text(tk, row_y, str(n_at), ha="center", va="center", fontsize=8.0, color=tok["ink_secondary"])
+    ax.set_xticks(ticks)
+    ax.set_xlabel(args.xlabel or args.time)
+    fig.subplots_adjust(left=0.17, right=0.96, top=0.91, bottom=0.07)
+
+    report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
+    plt.close(fig)
+    return report
+
+
+# ---------------------------------------------------------------------------
+# 7. roc-pr (Multi-Model ROC + Precision-Recall)
+# ---------------------------------------------------------------------------
+def cmd_roc_pr(args) -> Dict:
+    from sklearn.metrics import average_precision_score, precision_recall_curve, roc_auc_score, roc_curve
+
+    score_cols = [c.strip() for c in args.score_cols.split(",") if c.strip()]
+    df = _load_table(Path(args.csv), args.sheet)[[args.y_true] + score_cols].dropna()
+    y_true = df[args.y_true].to_numpy(dtype=int)
+    if set(np.unique(y_true)) - {0, 1}:
+        raise SystemExit("roc-pr 的 --y-true 列必须为二分类 0/1")
+
+    ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.0)
+    C, LS, tok = ctx["colors"], ctx["linestyles"], ctx["tokens"]
+
+    fig, (ax_roc, ax_pr) = plt.subplots(1, 2, figsize=vc.journal_figsize("nature", "double", height_ratio=0.47, scale=1.18), dpi=150)
+    vc.style_sci_axes(ax_roc, ctx, grid_axis="both")
+    vc.style_sci_axes(ax_pr, ctx, grid_axis="both")
+
+    ax_roc.plot([0, 1], [0, 1], color=tok["ink_muted"], ls=":", lw=1.0, label="随机基线 (AUC=0.500)")
+    prev = float(np.mean(y_true))
+    ax_pr.axhline(prev, color=tok["ink_muted"], ls=":", lw=1.0, label=f"正类占比基线 ({prev:.3f})")
+
+    for idx, col_name in enumerate(score_cols):
+        scores = df[col_name].to_numpy(dtype=float)
+        col = C[idx % len(C)]
+        ls = LS[idx % len(LS)]
+        fpr, tpr, _ = roc_curve(y_true, scores)
+        auc_v = float(roc_auc_score(y_true, scores))
+        prec, rec, _ = precision_recall_curve(y_true, scores)
+        ap_v = float(average_precision_score(y_true, scores))
+        ax_roc.plot(fpr, tpr, color=col, ls=ls, lw=1.8, label=f"{col_name} (AUC={auc_v:.3f})")
+        ax_pr.plot(rec, prec, color=col, ls=ls, lw=1.8, label=f"{col_name} (AP={ap_v:.3f})")
+
+    ax_roc.set_xlabel("假阳性率 (1 - 特异度)")
+    ax_roc.set_ylabel("真阳性率 (灵敏度)")
+    ax_roc.set_xlim(-0.02, 1.02)
+    ax_roc.set_ylim(-0.02, 1.02)
+    ax_roc.legend(loc="lower right", frameon=False, fontsize=8.0)
+    vc.add_panel_label(ax_roc, "a", ctx, x=-0.14, y=1.05)
+
+    ax_pr.set_xlabel("召回率 (Recall)")
+    ax_pr.set_ylabel("精确率 (Precision)")
+    ax_pr.set_xlim(-0.02, 1.02)
+    ax_pr.set_ylim(-0.02, 1.02)
+    ax_pr.legend(loc="lower left", frameon=False, fontsize=8.0)
+    vc.add_panel_label(ax_pr, "b", ctx, x=-0.14, y=1.05)
+
+    if args.title:
+        fig.suptitle(args.title, x=0.04, ha="left", fontweight="bold", fontsize=10.8, y=0.99)
+    fig.tight_layout(rect=(0, 0, 1, 0.94 if args.title else 1.0))
+
+    report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
+    plt.close(fig)
+    return report
+
+
+# ---------------------------------------------------------------------------
+# 8. pca (PCA Biplot with explicit data vs Hotelling T^2 mean ellipse)
+# ---------------------------------------------------------------------------
+def _pca_ellipse_scale(n: int, kind: str = "data", level: float = 0.95) -> float:
+    if kind == "data":
+        return float(np.sqrt(stats.chi2.ppf(level, df=2)))
+    if n < 3:
+        raise SystemExit("Hotelling T^2 均值置信椭圆要求每组至少 3 个样本")
+    return float(np.sqrt(2.0 * (n - 1) / (n * (n - 2)) * stats.f.ppf(level, dfn=2, dfd=n - 2)))
+
+
+def cmd_pca(args) -> Dict:
+    from sklearn.decomposition import PCA
+    from sklearn.preprocessing import StandardScaler
+
+    feat_cols = [c.strip() for c in args.features.split(",") if c.strip()]
+    if len(feat_cols) < 2:
+        raise SystemExit("pca 至少需要 2 个特征列")
+    df = _load_table(Path(args.csv), args.sheet)[feat_cols + [args.group]].dropna()
+    X_std = StandardScaler().fit_transform(df[feat_cols].to_numpy(dtype=float))
+    pca = PCA(n_components=2).fit(X_std)
+    scores = pca.transform(X_std)
+    evr = pca.explained_variance_ratio_ * 100.0
+    loadings = pca.components_.T * np.sqrt(pca.explained_variance_)
+
+    ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.0)
+    C, MK, tok = ctx["colors"], ctx["markers"], ctx["tokens"]
+
+    fig = plt.figure(figsize=vc.journal_figsize("nature", "1.5col", height_ratio=0.86, scale=1.24), dpi=150)
+    gs = gridspec.GridSpec(2, 2, figure=fig, width_ratios=[4.3, 1.0], height_ratios=[1.0, 4.3], hspace=0.06, wspace=0.06)
+    ax_top = fig.add_subplot(gs[0, 0])
+    ax_main = fig.add_subplot(gs[1, 0], sharex=ax_top)
+    ax_right = fig.add_subplot(gs[1, 1], sharey=ax_main)
+    vc.style_sci_axes(ax_main, ctx, grid_axis="both")
+    ax_main.axhline(0, color=tok["ink_muted"], ls=":", lw=0.85, zorder=1)
+    ax_main.axvline(0, color=tok["ink_muted"], ls=":", lw=0.85, zorder=1)
+
+    for am in (ax_top, ax_right):
+        vc.style_sci_axes(am, ctx, grid_axis=None)
+        am.spines["left"].set_visible(False)
+        am.spines["bottom"].set_visible(False)
+        am.tick_params(left=False, labelleft=False, bottom=False, labelbottom=False)
+
+    span_x = max(float(scores[:, 0].max() - scores[:, 0].min()), 1.0)
+    span_y = max(float(scores[:, 1].max() - scores[:, 1].min()), 1.0)
+    x_lo, x_hi = float(scores[:, 0].min()) - span_x * 0.22, float(scores[:, 0].max()) + span_x * 0.22
+    y_lo, y_hi = float(scores[:, 1].min()) - span_y * 0.22, float(scores[:, 1].max()) + span_y * 0.22
+    gx = np.linspace(x_lo, x_hi, 200)
+    gy = np.linspace(y_lo, y_hi, 200)
+
+    g_vals = df[args.group].astype(str).to_numpy()
+    for gi, glbl in enumerate(dict.fromkeys(g_vals)):
+        m = g_vals == glbl
+        col = C[gi % len(C)]
+        sx, sy = scores[m, 0], scores[m, 1]
+        if len(sx) >= 3:
+            scale = _pca_ellipse_scale(len(sx), kind=args.ellipse)
+            cov = np.cov(sx, sy)
+            eigvals, eigvecs = np.linalg.eigh(cov)
+            ord_e = eigvals.argsort()[::-1]
+            eigvals, eigvecs = eigvals[ord_e], eigvecs[:, ord_e]
+            ang = math.degrees(math.atan2(eigvecs[1, 0], eigvecs[0, 0]))
+            w_e, h_e = 2.0 * scale * np.sqrt(np.maximum(eigvals, 1e-9))
+            ax_main.add_patch(mpatches.Ellipse((float(sx.mean()), float(sy.mean())), w_e, h_e, angle=ang, facecolor=col, edgecolor="none", alpha=0.12, zorder=2))
+            ax_main.add_patch(mpatches.Ellipse((float(sx.mean()), float(sy.mean())), w_e, h_e, angle=ang, facecolor="none", edgecolor=col, ls="--", lw=1.25, alpha=0.88, zorder=3))
+            if float(np.ptp(sx)) > 1e-9:
+                dx = stats.gaussian_kde(sx)(gx)
+                ax_top.fill_between(gx, 0, dx, color=col, alpha=0.18, lw=0)
+                ax_top.plot(gx, dx, color=col, lw=1.3)
+            if float(np.ptp(sy)) > 1e-9:
+                dy = stats.gaussian_kde(sy)(gy)
+                ax_right.fill_betweenx(gy, 0, dy, color=col, alpha=0.18, lw=0)
+                ax_right.plot(dy, gy, color=col, lw=1.3)
+        ax_main.scatter(sx, sy, s=26, color=col, marker=MK[gi % len(MK)], alpha=0.82, edgecolors="white", lw=0.4, label=f"{glbl} (n={int(m.sum())})", zorder=4)
+
+    # Loading arrows scaled cleanly into score range
+    max_load = max(float(np.max(np.linalg.norm(loadings, axis=1))), 1e-6)
+    arrow_scale = min(span_x, span_y) * 0.32 / max_load
+    texts = []
+    for vi, fname in enumerate(feat_cols[:10]):
+        vx, vy = float(loadings[vi, 0]) * arrow_scale, float(loadings[vi, 1]) * arrow_scale
+        ax_main.annotate("", xy=(vx, vy), xytext=(0, 0),
+                         arrowprops=dict(arrowstyle="-|>,head_length=0.45,head_width=0.22", color=tok["ink_primary"], lw=1.1), zorder=5)
+        t = ax_main.text(vx * 1.12, vy * 1.12, fname, fontsize=8.0, fontweight="bold",
+                         color=tok["ink_primary"], ha="left" if vx >= 0 else "right", va="bottom" if vy >= 0 else "top", zorder=6)
+        texts.append(t)
+    vc.apply_text_halo(texts, ctx, linewidth=2.3)
+
+    ax_main.set_xlim(x_lo, x_hi)
+    ax_main.set_ylim(y_lo, y_hi)
+    ax_main.set_xlabel(f"主成分 PC1（方差解释率 {evr[0]:.1f}%）")
+    ax_main.set_ylabel(f"主成分 PC2（方差解释率 {evr[1]:.1f}%）")
+    ell_title = "虚线：95% 正态数据聚集椭圆" if args.ellipse == "data" else "虚线：95% Hotelling T² 均值置信椭圆"
+    ax_main.legend(loc="upper left", frameon=False, fontsize=7.8, title=ell_title, title_fontsize=7.2)
+    if args.title:
+        fig.suptitle(args.title, x=0.06, ha="left", fontweight="bold", fontsize=10.8, y=0.98)
+
+    report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
+    plt.close(fig)
+    return report
+
+
+# ---------------------------------------------------------------------------
+# CLI Wiring
+# ---------------------------------------------------------------------------
+def _add_common(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--csv", required=True, help="真实数据路径 (.csv/.xlsx/.parquet)")
+    p.add_argument("--sheet", default=None, help="Excel 工作表名")
+    p.add_argument("--out", required=True, help="输出文件前缀（不含后缀）")
+    p.add_argument("--formats", default="png", help="输出格式，逗号分隔，如 png,svg,pdf")
+    p.add_argument("--palette", default="contrast_vivid", help="配色方案：contrast_vivid(A)/editorial(B)/npg/lancet/okabe_ito/contrast_calm")
+    p.add_argument("--skin", default="white", choices=("white", "warm", "dark"))
+    p.add_argument("--dpi", type=int, default=300)
+    p.add_argument("--title", default=None, help="可选主标题")
+    p.add_argument("--strict-qa", action="store_true", help="QA 检出 FAIL 时返回非零退出码")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="高频科研统计图统一真数据 CLI（共享 viz_core 配色与自动 QA）。")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p1 = sub.add_parser("raincloud", help="半边云雨图 + 箱线 + 原始散点（支持 --stats stat_result.json）")
+    _add_common(p1)
+    p1.add_argument("--group", required=True)
+    p1.add_argument("--value", required=True)
+    p1.add_argument("--stats", default=None, help="可选：stat_suite.py compare2 --json-out 导出的 JSON")
+    p1.add_argument("--ylabel", default=None)
+
+    p2 = sub.add_parser("ranked-bar", help="排序单向渐变 / 突出单色退灰水平柱状图")
+    _add_common(p2)
+    p2.add_argument("--label", required=True)
+    p2.add_argument("--value", required=True)
+    p2.add_argument("--mode", choices=("sort", "highlight"), default="sort")
+    p2.add_argument("--highlight-top", type=int, default=1)
+    p2.add_argument("--gradient", default="blue_teal", choices=("blue_teal", "pomegranate", "ink_gray", "forest_gold"))
+    p2.add_argument("--xlabel", default=None)
+
+    p3 = sub.add_parser("tornado", help="敏感性/消融龙卷风图（左描框右填色）")
+    _add_common(p3)
+    p3.add_argument("--label", required=True)
+    p3.add_argument("--low", required=True)
+    p3.add_argument("--high", required=True)
+    p3.add_argument("--baseline", type=float, required=True)
+    p3.add_argument("--gradient", default="blue_teal", choices=("blue_teal", "pomegranate", "ink_gray", "forest_gold"))
+    p3.add_argument("--xlabel", default=None)
+
+    p4 = sub.add_parser("scatter-reg", help="回归散点图 + 95% 置信带")
+    _add_common(p4)
+    p4.add_argument("--x", required=True)
+    p4.add_argument("--y", required=True)
+    p4.add_argument("--group", default=None)
+    p4.add_argument("--xlabel", default=None)
+    p4.add_argument("--ylabel", default=None)
+
+    p5 = sub.add_parser("reg-diag", help="OLS 回归四联诊断图（残差/Q-Q/Scale-Location/杠杆）")
+    _add_common(p5)
+    p5.add_argument("--y", required=True)
+    p5.add_argument("--x", required=True, help="自变量列名，逗号分隔")
+
+    p6 = sub.add_parser("km", help="Kaplan-Meier 生存曲线 + 风险表 + 渐近 Log-rank")
+    _add_common(p6)
+    p6.add_argument("--time", required=True)
+    p6.add_argument("--event", required=True)
+    p6.add_argument("--group", required=True)
+    p6.add_argument("--xlabel", default=None)
+
+    p7 = sub.add_parser("roc-pr", help="多模型 ROC + PR 双联曲线")
+    _add_common(p7)
+    p7.add_argument("--y-true", required=True)
+    p7.add_argument("--score-cols", required=True, help="模型预测概率列名，逗号分隔")
+
+    p8 = sub.add_parser("pca", help="PCA 双标图 + 边际密度（支持 data / mean 两类椭圆）")
+    _add_common(p8)
+    p8.add_argument("--features", required=True, help="特征列名，逗号分隔")
+    p8.add_argument("--group", required=True)
+    p8.add_argument("--ellipse", choices=("data", "mean"), default="data")
+
+    args = ap.parse_args()
+    dispatch = {
+        "raincloud": cmd_raincloud,
+        "ranked-bar": cmd_ranked_bar,
+        "tornado": cmd_tornado,
+        "scatter-reg": cmd_scatter_reg,
+        "reg-diag": cmd_reg_diag,
+        "km": cmd_km,
+        "roc-pr": cmd_roc_pr,
+        "pca": cmd_pca,
+    }
+    report = dispatch[args.cmd](args)
+    print(json.dumps(report, ensure_ascii=False))
+    if args.strict_qa and report.get("qa", {}).get("status") == "FAIL":
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
