@@ -1345,15 +1345,18 @@ def style_minimal_axes(
 # ---------------------------------------------------------------------------
 # Programmatic Visual QA (absorbed from dsh/visual_qa.py + modelviz)
 # ---------------------------------------------------------------------------
-_GLYPH_MARKERS = ("missing from", "Glyph", "findfont")
-_BENIGN_FONT_WARNINGS = ("Failed to find font weight",)
+_GLYPH_MARKERS = ("missing from", "does not have a glyph", "substituting with a dummy symbol", "glyph", "findfont")
+_BENIGN_FONT_WARNINGS = ("failed to find font weight",)
 
 
 def _is_glyph_issue(msg: str) -> bool:
     """True for real missing-glyph / missing-font-family warnings; ignores harmless weight fallbacks (e.g. Linux WenQuanYi weight 500)."""
-    if any(b in msg for b in _BENIGN_FONT_WARNINGS):
+    low = msg.lower()
+    if any(b in low for b in _BENIGN_FONT_WARNINGS):
         return False
-    return any(k in msg for k in _GLYPH_MARKERS)
+    if "findfont:" in low and "falling back" in low:
+        return False
+    return any(k in low for k in _GLYPH_MARKERS)
 
 
 def audit_figure(fig: plt.Figure, clip_tol_px: float = 3.0, overlap_tol_px: float = 1.5) -> List[Tuple[str, str]]:

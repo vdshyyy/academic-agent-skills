@@ -139,7 +139,14 @@ def _verify_stats_matches_csv(stat_json: Dict, df: pd.DataFrame, group_col: str,
 # 1. raincloud
 # ---------------------------------------------------------------------------
 def cmd_raincloud(args) -> Dict:
-    df = _load_table(Path(args.csv), args.sheet)[[args.group, args.value]].dropna()
+    df = _load_table(Path(args.csv), args.sheet)[[args.group, args.value]].dropna(subset=[args.group]).copy()
+    raw_non_null = int(df[args.value].notna().sum())
+    df[args.value] = pd.to_numeric(df[args.value], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    df = df.dropna(subset=[args.value])
+    if len(df) < 2:
+        raise SystemExit(f"raincloud 数值列 {args.value!r} 有效样本不足 2 行")
+    if len(df) < raw_non_null:
+        raise SystemExit(f"raincloud 数值列 {args.value!r} 包含 {raw_non_null - len(df)} 个非数值/非有限值，请先清洗数据")
     ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.5)
     C = ctx["colors"]
     tok = ctx["tokens"]
@@ -467,7 +474,7 @@ def cmd_reg_diag(args) -> Dict:
         smooth = pd.Series(sqrt_r[order_f]).rolling(k_win, center=True, min_periods=1).mean().to_numpy()
         ax3.plot(fitted[order_f], smooth, color=C[1], lw=1.5)
     ax3.set_xlabel("拟合值")
-    ax3.set_ylabel(r"$\sqrt{|\mathrm{标准化残差}|}$")
+    ax3.set_ylabel(r"$\sqrt{|r_{\mathrm{std}}|}$（标准化残差）")
     vc.add_panel_label(ax3, "c", ctx, x=-0.16, y=1.06)
 
     # (d) Residuals vs Leverage (sized by Cook's D)
@@ -545,6 +552,19 @@ def _asymptotic_logrank(t1: np.ndarray, e1: np.ndarray, t2: np.ndarray, e2: np.n
 
 def cmd_km(args) -> Dict:
     df = _load_table(Path(args.csv), args.sheet)[[args.time, args.event, args.group]].dropna().copy()
+    t_num = pd.to_numeric(df[args.time], errors="coerce")
+    e_num = pd.to_numeric(df[args.event], errors="coerce")
+    if t_num.isna().any() or not np.all(np.isfinite(t_num.to_numpy(dtype=float))):
+        raise SystemExit(f"km 时间列 {args.time!r} 包含非数值或非有限值")
+    if (t_num < 0).any():
+        raise SystemExit(f"km 时间列 {args.time!r} 包含负值（min={float(t_num.min()):g}），生存时间必须 ≥ 0")
+    if e_num.isna().any() or not np.all(np.isfinite(e_num.to_numpy(dtype=float))):
+        raise SystemExit(f"km 事件列 {args.event!r} 包含非数值或非有限值")
+    if not np.all(np.isin(e_num.to_numpy(dtype=float), [0.0, 1.0])):
+        bad_vals = sorted({float(v) for v in e_num.unique() if v not in (0.0, 1.0)})[:5]
+        raise SystemExit(f"km 事件列 {args.event!r} 仅允许 0/1 编码，检测到非法值: {bad_vals}")
+    df[args.time] = t_num.astype(float)
+    df[args.event] = e_num.astype(int)
     groups = list(dict.fromkeys(df[args.group].astype(str).tolist()))
     if len(groups) < 2:
         raise SystemExit("km 至少需要 2 个分组")
@@ -690,11 +710,26 @@ def cmd_pca(args) -> Dict:
     feat_cols = [c.strip() for c in args.features.split(",") if c.strip()]
     if len(feat_cols) < 2:
         raise SystemExit("pca 至少需要 2 个特征列")
-    df = _load_table(Path(args.csv), args.sheet)[feat_cols + [args.group]].dropna()
-    X_std = StandardScaler().fit_transform(df[feat_cols].to_numpy(dtype=float))
+    df = _load_table(Path(args.csv), args.sheet)[feat_cols + [args.group]].copy()
+    for fc in feat_cols:
+        df[fc] = pd.to_numeric(df[fc], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    df = df.dropna()
+    if len(df) < 3:
+        raise SystemExit(f"pca 有效样本量不足（n={len(df)}，至少需要 3 行）")
+    X_raw = df[feat_cols].to_numpy(dtype=float)
+    stds = np.std(X_raw, axis=0)
+    non_const_idx = [i for i, sd in enumerate(stds) if np.isfinite(sd) and sd > 1e-12]
+    if len(non_const_idx) < 2:
+        raise SystemExit("pca 需要至少 2 个非常量数值特征列（当前非常量特征不足 2 列）")
+    if len(non_const_idx) < len(feat_cols):
+        feat_cols = [feat_cols[i] for i in non_const_idx]
+        X_raw = X_raw[:, non_const_idx]
+    X_std = StandardScaler().fit_transform(X_raw)
     pca = PCA(n_components=2).fit(X_std)
     scores = pca.transform(X_std)
     evr = pca.explained_variance_ratio_ * 100.0
+    if not np.all(np.isfinite(evr)):
+        raise SystemExit("pca 方差解释率不可估计（特征矩阵退化）")
     loadings = pca.components_.T * np.sqrt(pca.explained_variance_)
 
     ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.0)
@@ -884,21 +919,42 @@ def cmd_forest(args) -> Dict:
         rj = json.loads(Path(args.regress_json).read_text(encoding="utf-8"))
         if rj.get("command") != "regress":
             raise SystemExit(f"forest --regress-json 需要 stat_suite.py regress 导出的 JSON，当前 command={rj.get('command')!r}")
-        rows = [c for c in rj["coefficients"] if args.include_const or c["name"] != "const"]
+        if not rj.get("inferable", True):
+            raise SystemExit(f"forest --regress-json 传入的回归结果不可推断（inferable=False: {rj.get('reason', '退化模型')}），无法绘制置信区间森林图")
+        rows = [c for c in rj.get("coefficients", []) if args.include_const or c.get("name") != "const"]
         ci_key = "hc3_ci95" if args.se_type == "hc3" else "ols_ci95"
         p_key = "hc3_p" if args.se_type == "hc3" else "ols_p"
-        labels = [str(c["name"]) for c in rows]
-        est = np.array([float(c["B"]) for c in rows], dtype=float)
-        lo = np.array([float(c[ci_key][0]) for c in rows], dtype=float)
-        hi = np.array([float(c[ci_key][1]) for c in rows], dtype=float)
-        pvals = [float(c[p_key]) for c in rows]
+        labels, est_l, lo_l, hi_l, pvals = [], [], [], [], []
+        for c in rows:
+            ci = c.get(ci_key)
+            b_val = c.get("B")
+            if b_val is None or not isinstance(ci, (list, tuple)) or len(ci) != 2 or ci[0] is None or ci[1] is None:
+                raise SystemExit(f"forest --regress-json 变量 {c.get('name')!r} 缺少有限的 {ci_key}（回归模型可能完美拟合或退化）")
+            bf, lf, hf = float(b_val), float(ci[0]), float(ci[1])
+            if not (math.isfinite(bf) and math.isfinite(lf) and math.isfinite(hf)):
+                raise SystemExit(f"forest --regress-json 变量 {c.get('name')!r} 的估计值或置信区间包含非有限值")
+            labels.append(str(c["name"]))
+            est_l.append(bf)
+            lo_l.append(lf)
+            hi_l.append(hf)
+            pv = c.get(p_key)
+            pvals.append(float(pv) if pv is not None else float("nan"))
+        est = np.array(est_l, dtype=float)
+        lo = np.array(lo_l, dtype=float)
+        hi = np.array(hi_l, dtype=float)
         se_tag = "HC3 稳健 95% CI" if args.se_type == "hc3" else "OLS 95% CI"
-        subtitle = f"因变量: {rj['y_col']} | n = {rj['nobs']}, Adj R² = {rj['r_squared_adj']:.3f} ({se_tag})"
+        adj_r2 = rj.get("r_squared_adj")
+        adj_str = f"{float(adj_r2):.3f}" if adj_r2 is not None and math.isfinite(float(adj_r2)) else "N/A"
+        subtitle = f"因变量: {rj.get('y_col', '')} | n = {rj.get('nobs', '?')}, Adj R² = {adj_str} ({se_tag})"
         xlabel = args.xlabel or f"回归系数 B（{se_tag}）"
     else:
         if not (args.csv and args.label and args.estimate and args.low and args.high):
             raise SystemExit("forest 请传 --regress-json，或同时传 --csv --label --estimate --low --high")
-        df = _load_table(Path(args.csv), args.sheet)[[args.label, args.estimate, args.low, args.high]].dropna()
+        df = _load_table(Path(args.csv), args.sheet)[[args.label, args.estimate, args.low, args.high]].dropna().copy()
+        for col in (args.estimate, args.low, args.high):
+            df[col] = pd.to_numeric(df[col], errors="coerce").replace([np.inf, -np.inf], np.nan)
+        if df[[args.estimate, args.low, args.high]].isna().any().any():
+            raise SystemExit("forest 数值列包含非数值或非有限值")
         labels = df[args.label].astype(str).tolist()
         est = df[args.estimate].to_numpy(dtype=float)
         lo = df[args.low].to_numpy(dtype=float)

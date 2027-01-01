@@ -95,10 +95,10 @@ python scripts/render_slides.py out/final.pptx out/renders --dpi 144
    - 优先写**自然、完整、精炼**的文字。略微超出通常没关系（容量已留 20% 余量，PPT 文本框本身也有弹性）。
    - **绝对禁止为了凑数而砍掉后半句、在结尾加 `...` / `…` / `等等` 来硬凑长度** —— 被省略号截断的半句话，比轻微超框难看得多，是最差的结果。
    - 真的太长时，按优先级处理：① 用更精炼的措辞**重写**（真正的概括，不是切断）；② 减少要点条数 / 换一个空间更大的版式或页面；③ 实在不行，**宁可让它轻微超出一点，也不要出现省略号**。
-   - `build_pptx.py` 的出框检测**只是提示、不阻断**保存。**日常不要加 `--strict`**（它会因超框拒绝保存，从而诱导截断）。`capacity_unknown:true` 的槽测不准，凭目测把握。
+   - `build_pptx.py` 的出框检测**仅输出提示（note）、不阻断保存**；`--strict` 仅用于校验 `shape_id` 缺失或 `expected_text` 不匹配（遇错拒存），不会因超框拦截，也不要为了迎合容量而截断加省略号。`capacity_unknown:true` 的槽测不准，凭目测把握。
 4. **数字 / 序号默认不动** —— `editable: false` 的 slot 是装饰性 "01/02/1/2/%" 之类，除非用户明确要求改顺序，否则保持。
 5. **图形 / 图表通常无法同步** —— 装饰性的进度条 / 圆环 / 旗帜路径 / 流程箭头是固定形状；改了百分比文字不会改弧长。每个模板 detail.json 里如有这类页面会在 `cautions` 字段列出。
-6. **真实数据图表才能改数据** —— 如果某页有 PPT 原生 chart（`shape.has_chart=True`），可以用 `build_pptx.py --chart-data` 同步更新；详见 [`references/chart-editing.md`](./references/chart-editing.md)。
+6. **真实数据图表才能改数据** —— 如果某页有 PPT 原生 chart（`shape.has_chart=True`），需通过 `python-pptx` 的 `CategoryChartData`（而非 `build_pptx.py` 文本替换参数）更新；详见 [`references/chart-editing.md`](./references/chart-editing.md)。
 7. **章节名前后呼应** —— 改了目录章节名，对应的分章扉页 + 内容页面包屑文字都要同步改。
 8. **封面 / 致谢页按模板能力来，不要硬造** ——
    - 读 `detail.json` 的 `page_roles`，如果 `cover` 数组为空，**直接从第一张内容页开始**，不要拿一张内容页当封面用，更不要从其他模板临时凑一张封面页。
@@ -131,7 +131,7 @@ TEMPLATE=templates/minimal-business-summary
 #      ]
 #    }
 
-# 4. 跑构建（不要加 --strict：出框检测只作提示，不应阻断；超框宁可轻微超出也别截断加省略号）
+# 4. 跑构建（出框检测仅打印 note 提示、不阻断保存；--strict 仅校验 shape_id / expected_text 匹配）
 python3 scripts/build_pptx.py \
     $TEMPLATE/template.pptx \
     edits.json \
@@ -170,7 +170,7 @@ office-ppt-tpl/
 
 | 脚本 | 干嘛用 |
 |---|---|
-| `build_pptx.py` | 按 `edits.json`（选页 + 文字替换）从模板生成最终 pptx；带出框检测，`--strict` 时出框拒绝保存 |
+| `build_pptx.py` | 按 `edits.json`（选页 + 文字替换）从模板生成最终 pptx；出框检测仅打 note 提示，`--strict` 校验 `shape_id` / `expected_text` 匹配 |
 | `render_slides.py` | 把任意 pptx 渲染成每页一张 PNG（Windows 自动走本机 PowerPoint COM 静默导 PDF + `pymupdf` 切图；非 Windows 回退 LibreOffice），用于预览 / 自检 |
 | `compute_capacity.py` | 由本地 `template.pptx` 算出每个 slot 的 `chars_per_line/max_lines/max_chars` 等容量字段 |
 

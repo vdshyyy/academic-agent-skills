@@ -307,6 +307,8 @@ def audit_density(spec: Dict[str, Any]) -> List[str]:
 # ===========================================================================
 def build_cohort_sankey(spec: Dict[str, Any], preset: str = "paper") -> Tuple[str, int, int, Dict[str, float]]:
     total = float(spec["total"])
+    if not math.isfinite(total) or total <= 0:
+        raise ValueError(f"cohort_sankey requires finite total > 0, got {spec.get('total')!r}")
     stages = spec["stages"]
     splits = spec.get("splits", [])
 

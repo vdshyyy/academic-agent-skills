@@ -557,6 +557,12 @@ def cmd_anova(args) -> str:
 
 def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
     x_cols = [c.strip() for c in args.x.split(",") if c.strip()]
+    if not x_cols:
+        raise SystemExit("regress 参数无效：--x 不能为空")
+    if len(set(x_cols)) != len(x_cols):
+        raise SystemExit(f"regress 参数无效：--x 包含重复列名 {x_cols}")
+    if args.y in x_cols:
+        raise SystemExit(f"regress 参数无效：因变量 {args.y!r} 不能同时出现在自变量 --x 中")
     df_raw = _load(Path(args.input), args.sheet)[[args.y] + x_cols].copy()
     for c in [args.y] + x_cols:
         df_raw[c] = pd.to_numeric(df_raw[c], errors="coerce").replace([np.inf, -np.inf], np.nan)
@@ -594,20 +600,40 @@ def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
     y = df[args.y].astype(float)
     X = sm.add_constant(df[x_cols].astype(float), has_constant="add")
     ols = sm.OLS(y, X).fit()
-    perfect_fit = bool(float(ols.ssr) <= 1e-18 * max(float(np.sum((y - y.mean()) ** 2)), 1.0))
-    if perfect_fit:
-        msg = "残差平方和几乎为 0（精确线性拟合/零噪声），标准误与异方差/正态检验退化不可用"
-        coef_list = [{"name": str(nm), "B": float(ols.params[nm]), "ols_se": 0.0, "ols_ci95": [float(ols.params[nm]), float(ols.params[nm])], "ols_p": float("nan"), "hc3_se": 0.0, "hc3_ci95": [float(ols.params[nm]), float(ols.params[nm])], "hc3_p": float("nan"), "std_beta": None, "vif": None} for nm in ols.params.index]
-        L = [f"# 多元线性回归与诊断报告（因变量 `{args.y}`，$n = {nobs}$）\n", f"> ⚠️ **退化诊断**：{msg}（$R^2 = 1.0000$，请检查是否存在定义恒等式或目标泄漏）。\n"]
-        payload = _json_safe({
+    resid_norm = float(np.linalg.norm(ols.resid))
+    endog_norm = max(1.0, float(np.linalg.norm(ols.model.endog)))
+    near_zero_resid = resid_norm <= np.finfo(float).eps * endog_norm * len(ols.resid)
+    perfect_fit = bool(float(ols.ssr) <= 1e-18 * max(float(np.sum((y - y.mean()) ** 2)), 1.0) or near_zero_resid)
+
+    def _build_perfect_fit_return(reason_msg: str) -> Tuple[str, Dict[str, Any]]:
+        coef_list_pf = [
+            {
+                "name": str(nm), "B": float(ols.params[nm]), "ols_se": 0.0,
+                "ols_ci95": [float(ols.params[nm]), float(ols.params[nm])], "ols_p": float("nan"),
+                "hc3_se": 0.0, "hc3_ci95": [float(ols.params[nm]), float(ols.params[nm])], "hc3_p": float("nan"),
+                "std_beta": None, "vif": None,
+            }
+            for nm in ols.params.index
+        ]
+        L_pf = [
+            f"# 多元线性回归与诊断报告（因变量 `{args.y}`，$n = {nobs}$）\n",
+            f"> ⚠️ **退化诊断**：{reason_msg}（$R^2 = {float(ols.rsquared):.6f}$，请检查是否存在定义恒等式、高偏置数值下溢或目标泄漏）。\n",
+        ]
+        payload_pf = _json_safe({
             "command": "regress", "y_col": args.y, "x_cols": x_cols, "nobs": nobs,
-            "inferable": False, "perfect_fit": True, "degenerate_reason": msg,
-            "r_squared": float(ols.rsquared), "coefficients": coef_list,
+            "inferable": False, "perfect_fit": True, "degenerate_reason": reason_msg,
+            "r_squared": float(ols.rsquared), "coefficients": coef_list_pf,
         })
-        return "\n".join(L), payload
+        return "\n".join(L_pf), payload_pf
+
+    if perfect_fit:
+        return _build_perfect_fit_return("残差平方和几乎为 0（精确/近精确线性拟合），标准误与异方差/正态检验退化不可用")
 
     hc3 = ols.get_robustcov_results(cov_type="HC3")
-    diag = ac.check_regression_diagnostics(ols, plot=False, ordered=args.ordered)
+    try:
+        diag = ac.check_regression_diagnostics(ols, plot=False, ordered=args.ordered)
+    except ValueError as exc:
+        return _build_perfect_fit_return(f"回归残差诊断不可用（{exc}）")
 
     y_z = (y - y.mean()) / y.std(ddof=1)
     X_z = sm.add_constant((df[x_cols].astype(float) - df[x_cols].mean()) / df[x_cols].std(ddof=1), has_constant="add")
@@ -691,6 +717,8 @@ def _power_core(args) -> Tuple[str, Dict[str, Any]]:
         raise SystemExit(f"power 参数无效：--alpha 必须在 (0, 1) 内，当前为 {alpha}")
     if not (0.0 < pwr < 1.0):
         raise SystemExit(f"power 参数无效：--power 必须在 (0, 1) 内，当前为 {pwr}")
+    if args.test == "anova" and args.groups < 2:
+        raise SystemExit(f"power 参数无效：anova 的 --groups 至少需要 2，当前为 {args.groups}")
     if args.effect is not None and args.effect <= 0.0:
         raise SystemExit(f"power 参数无效：--effect 必须大于 0，当前为 {args.effect}")
     if args.n is not None:
@@ -751,9 +779,11 @@ def _compute_paired_data_fingerprint(pre: np.ndarray, post: np.ndarray, pre_col:
 
 
 def _paired_core(args) -> Tuple[str, Dict[str, Any]]:
+    if args.pre == args.post:
+        raise SystemExit(f"paired 参数无效：--pre 与 --post 不能为同一列 ({args.pre!r})")
     df = _load(Path(args.input), args.sheet)[[args.pre, args.post]].dropna()
-    pre = pd.to_numeric(df[args.pre], errors="coerce")
-    post = pd.to_numeric(df[args.post], errors="coerce")
+    pre = pd.to_numeric(df[args.pre], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    post = pd.to_numeric(df[args.post], errors="coerce").replace([np.inf, -np.inf], np.nan)
     valid = pre.notna() & post.notna()
     x_pre = pre[valid].to_numpy(dtype=float)
     x_post = post[valid].to_numpy(dtype=float)
@@ -866,9 +896,11 @@ def cmd_paired(args) -> str:
 
 
 def _corr_core(args) -> Tuple[str, Dict[str, Any]]:
+    if args.x == args.y:
+        raise SystemExit(f"corr 参数无效：--x 与 --y 不能为同一列 ({args.x!r})")
     df = _load(Path(args.input), args.sheet)[[args.x, args.y]].dropna()
-    sx = pd.to_numeric(df[args.x], errors="coerce")
-    sy = pd.to_numeric(df[args.y], errors="coerce")
+    sx = pd.to_numeric(df[args.x], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    sy = pd.to_numeric(df[args.y], errors="coerce").replace([np.inf, -np.inf], np.nan)
     valid = sx.notna() & sy.notna()
     xv = sx[valid].to_numpy(dtype=float)
     yv = sy[valid].to_numpy(dtype=float)

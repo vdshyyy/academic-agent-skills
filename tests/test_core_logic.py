@@ -1113,6 +1113,211 @@ class TestCoreSkillsLogic(unittest.TestCase):
                 r_val = subprocess.run([sys.executable, str(ow_dir / "scripts/office/validate.py"), str(p_docx)], capture_output=True, text=True, encoding="utf-8")
                 self.assertEqual(r_val.returncode, 0, r_val.stdout + r_val.stderr)
 
+    def test_v312_viz_qa_mathtext_tofu_detection_and_plot_cli_guards(self):
+        """Red-team regression v3.1.2: mathtext tofu detection, reg-diag 0-tofu, plot_cli guards & cohort_sankey total=0."""
+        import numpy as np
+        import pandas as pd
+        vc = _load_module("viz_core_v312", "skills/viz-shared/viz_core.py")
+        ev = _load_module("editorial_viz_v312", "skills/plot-editorial/scripts/editorial_viz.py")
+        ad = _load_module("academic_diagrams_v312", "skills/plot-diagram/scripts/academic_diagrams.py")
+
+        sample_warn = "Font 'rm' does not have a glyph for '\\u6807' [U+6807], substituting with a dummy symbol."
+        self.assertTrue(vc._is_glyph_issue(sample_warn))
+        self.assertTrue(ev._is_glyph_issue(sample_warn))
+
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
+        ax.plot([0, 1], [0, 1])
+        ax.set_ylabel(r"$\sqrt{|\mathrm{中文残差}|}$")
+        rep_bad = vc.audit_figure(fig)
+        plt.close(fig)
+        self.assertEqual(rep_bad["status"], "FAIL", f"Expected FAIL on mathtext CJK tofu, got {rep_bad}")
+
+        with self.assertRaises(ValueError):
+            ad.build_cohort_sankey({"total": 0, "stages": [{"label": "A", "n": 0}]})
+
+        cli = str(REPO_ROOT / "skills/viz-shared/plot_cli.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            # reg-diag must pass --strict-qa with ZERO glyph warnings on stderr
+            rng = np.random.default_rng(7)
+            x = rng.normal(0, 1, 30)
+            y = 2.0 * x + rng.normal(0, 0.5, 30)
+            p_reg = td / "reg.csv"
+            pd.DataFrame({"x": x, "y": y}).to_csv(p_reg, index=False)
+            r_rd = subprocess.run(
+                [sys.executable, cli, "reg-diag", "--csv", str(p_reg), "--x", "x", "--y", "y", "--out", str(td / "rd"), "--strict-qa"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(r_rd.returncode, 0, r_rd.stdout + r_rd.stderr)
+            self.assertNotIn("does not have a glyph", r_rd.stderr)
+
+            # raincloud rejects dirty non-numeric strings cleanly
+            p_rc = td / "rc_dirty.csv"
+            pd.DataFrame({"g": ["A", "A", "B", "B"], "v": ["1.2", "bad", "2.3", "3.4"]}).to_csv(p_rc, index=False)
+            r_rc = subprocess.run([sys.executable, cli, "raincloud", "--csv", str(p_rc), "--group", "g", "--value", "v", "--out", str(td / "rc")], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r_rc.returncode, 0)
+            self.assertNotIn("Traceback", r_rc.stderr)
+
+            # km rejects negative time and event=2 cleanly
+            p_km = td / "km_bad.csv"
+            pd.DataFrame({"t": [-5, 2, 3, 4], "e": [1, 0, 2, 1], "g": ["A", "A", "B", "B"]}).to_csv(p_km, index=False)
+            r_km = subprocess.run([sys.executable, cli, "km", "--csv", str(p_km), "--time", "t", "--event", "e", "--group", "g", "--out", str(td / "km")], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r_km.returncode, 0)
+            self.assertNotIn("Traceback", r_km.stderr)
+
+            # pca rejects all-constant features cleanly
+            p_pca = td / "pca_const.csv"
+            pd.DataFrame({"f1": [1, 1, 1, 1], "f2": [2, 2, 2, 2], "g": ["A", "A", "B", "B"]}).to_csv(p_pca, index=False)
+            r_pca = subprocess.run([sys.executable, cli, "pca", "--csv", str(p_pca), "--features", "f1,f2", "--group", "g", "--out", str(td / "pca")], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r_pca.returncode, 0)
+            self.assertNotIn("Traceback", r_pca.stderr)
+
+            # forest rejects degenerate inferable=False regress JSON cleanly
+            p_rj = td / "deg_reg.json"
+            p_rj.write_text(json.dumps({"command": "regress", "inferable": False, "reason": "rank_deficient", "coefficients": []}), encoding="utf-8")
+            r_fo = subprocess.run([sys.executable, cli, "forest", "--regress-json", str(p_rj), "--out", str(td / "fo")], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r_fo.returncode, 0)
+            self.assertNotIn("Traceback", r_fo.stderr)
+
+    def test_v312_new_doc_markdown_edges_and_empty_pptx_scan(self):
+        """Red-team regression v3.1.2: new_doc.js bullet/table bold, unnumbered formula, bold+math, default template & empty PPTX scan."""
+        import zipfile
+        audit = _load_module("audit_paper_v312", "skills/math-reviewer/scripts/audit_paper.py")
+        ow_dir = REPO_ROOT / "skills/office-word"
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            if (ow_dir / "node_modules/docx").is_dir():
+                p_md = td / "edge.md"
+                p_md.write_text(
+                    "# 边界验证报告\n\n"
+                    "## 一、核心结论\n\n"
+                    "- **核心结论**：系统准确率达到 `95.2%`，详见 **加粗 $x_1$ 文本**。\n\n"
+                    "表 1 方法对比\n\n"
+                    "| 方法 | 结果描述 |\n"
+                    "|---|---|\n"
+                    "| `baseline` | 基准 **最优** |\n\n"
+                    "$$ E = m c^2 $$\n\n"
+                    "## 二、总结\n\n"
+                    "AI 使用声明：仅用于自动回归测试。\n",
+                    encoding="utf-8",
+                )
+                p_docx = td / "edge.docx"
+                r = subprocess.run(["node", str(ow_dir / "scripts/new_doc.js"), str(p_md), str(p_docx)], capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(r.returncode, 0, r.stderr)
+                with zipfile.ZipFile(p_docx) as zf:
+                    xml_str = zf.read("word/document.xml").decode("utf-8")
+                self.assertNotIn("**", xml_str)
+                self.assertNotIn("`", xml_str)
+                self.assertNotIn(">()<", xml_str)
+                self.assertNotIn('<w:br w:type="page"/>', xml_str)
+                self.assertIn("<w:b/>", xml_str)
+                r_val = subprocess.run([sys.executable, str(ow_dir / "scripts/office/validate.py"), str(p_docx)], capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(r_val.returncode, 0, r_val.stdout + r_val.stderr)
+                rep = audit.audit(str(p_docx), contest="cumcm")
+                self.assertEqual(rep["status"], "PASS", f"Edge .docx failed audit_paper: {rep}")
+
+                # No-arg default template must produce valid UTF-8 Chinese (no '????' mojibake)
+                r_def = subprocess.run(["node", str(ow_dir / "scripts/new_doc.js")], cwd=str(td), capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(r_def.returncode, 0, r_def.stderr)
+                with zipfile.ZipFile(td / "output.docx") as zf:
+                    def_xml = zf.read("word/document.xml").decode("utf-8")
+                self.assertNotIn("????", def_xml)
+                self.assertIn("学术论文排版示例", def_xml)
+
+            # Empty 0-slide PPTX must not crash scan.py
+            from pptx import Presentation
+            p_empty_ppt = td / "empty.pptx"
+            Presentation().save(str(p_empty_ppt))
+            r_sc = subprocess.run([sys.executable, str(REPO_ROOT / "skills/office-ppt-free/scripts/scan.py"), str(p_empty_ppt)], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r_sc.returncode, 0, r_sc.stdout + r_sc.stderr)
+
+    def test_v312_stat_clean_stat_test_and_audit_paper_hardening(self):
+        """Red-team regression v3.1.2: Inf in make_report/paired/corr, -$350, date impute guard, high-offset regress, M1/P1/W1 & 1.5e-5."""
+        import numpy as np
+        import pandas as pd
+        mr = _load_module("make_report_v312", "skills/stat-clean/scripts/make_report.py")
+        cd = _load_module("clean_data_v312", "skills/stat-clean/scripts/clean_data.py")
+        audit = _load_module("audit_paper_v312b", "skills/math-reviewer/scripts/audit_paper.py")
+        ss_cli = str(REPO_ROOT / "skills/stat-test/scripts/stat_suite.py")
+
+        # stat-clean: Inf never crashes classify/outlier_counts; negative currencies parse; dates not mode-imputed
+        s_inf = pd.Series([1.0, 2.0, np.inf, 4.0, 5.0])
+        self.assertEqual(mr.classify(s_inf), "数值")
+        self.assertEqual(mr.strip_numeric_token("-$350.00"), (-350.0, False))
+        self.assertEqual(mr.strip_numeric_token("-¥120.5"), (-120.5, False))
+        df_dt = pd.DataFrame({
+            "dt": ["2026-01-01", "2026-01-01", None, "2026-01-02"],
+            "cat": ["A", "A", None, "B"],
+            "amt": ["-$350.00", "-¥120.5", "$100.00", "$200.00"],
+        })
+        df_cl, _, _ = cd.clean_dataframe(df_dt, impute_categorical="mode")
+        self.assertEqual(int(df_cl["dt"].isna().sum()), 1, "Date column must NOT be mode-imputed")
+        self.assertEqual(int(df_cl["cat"].isna().sum()), 0)
+        self.assertAlmostEqual(float(df_cl["amt"].iloc[0]), -350.0)
+        self.assertAlmostEqual(float(df_cl["amt"].iloc[1]), -120.5)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            # paired & corr strip Inf instead of emitting inferable=True with null stats
+            p_inf = td / "inf.csv"
+            pd.DataFrame({
+                "pre": [10, 12, 14, 16, 18, np.inf],
+                "post": [13, 15, 16, 20, 22, 25],
+            }).to_csv(p_inf, index=False)
+            r_p = subprocess.run([sys.executable, ss_cli, "paired", str(p_inf), "--pre", "pre", "--post", "post", "--json-out", str(td / "p.json")], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r_p.returncode, 0, r_p.stderr)
+            pj = json.loads((td / "p.json").read_text(encoding="utf-8"))
+            self.assertTrue(pj["paired_t"]["inferable"])
+            self.assertIsNotNone(pj["paired_t"]["t"])
+            self.assertEqual(pj["n"], 5)
+
+            r_c = subprocess.run([sys.executable, ss_cli, "corr", str(p_inf), "--x", "pre", "--y", "post", "--json-out", str(td / "c.json")], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r_c.returncode, 0, r_c.stderr)
+            cj = json.loads((td / "c.json").read_text(encoding="utf-8"))
+            self.assertTrue(cj["inferable"])
+            self.assertIsNotNone(cj["pearson"]["r"])
+            self.assertEqual(cj["n"], 5)
+
+            # Duplicate columns and anova groups=1 rejected cleanly
+            for cmd in (
+                [sys.executable, ss_cli, "paired", str(p_inf), "--pre", "pre", "--post", "pre"],
+                [sys.executable, ss_cli, "corr", str(p_inf), "--x", "pre", "--y", "pre"],
+                [sys.executable, ss_cli, "regress", str(p_inf), "--y", "post", "--x", "pre,pre"],
+                [sys.executable, ss_cli, "power", "--test", "anova", "--effect", "0.25", "--groups", "1"],
+            ):
+                rc_bad = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+                self.assertNotEqual(rc_bad.returncode, 0)
+                self.assertNotIn("Traceback", rc_bad.stderr)
+
+            # High-offset near-perfect fit degrades gracefully (inferable=False, rc=0)
+            p_ho = td / "ho.csv"
+            xs = np.arange(1, 21, dtype=float)
+            pd.DataFrame({"x": xs, "y": 1e9 + 2.0 * xs + 1e-8 * np.sin(xs)}).to_csv(p_ho, index=False)
+            r_ho = subprocess.run([sys.executable, ss_cli, "regress", str(p_ho), "--y", "y", "--x", "x", "--json-out", str(td / "ho.json")], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r_ho.returncode, 0, r_ho.stderr)
+            self.assertFalse(json.loads((td / "ho.json").read_text(encoding="utf-8"))["inferable"])
+
+            # audit_paper: normal M1/P1/W1 math symbols pass; real workflow '门禁 W1' fails; mixed numbering catches 2.2; 1.5e-5 matches 1.5×10^-5
+            p_ok = td / "ok.md"
+            p_ok.write_text("模型 M1 与 M2 在阶段 P1、P2 下采用权重 W1，误差为 1.5×10^-5。\nAI 使用声明：无。", encoding="utf-8")
+            fn_sci = td / "sci.json"
+            fn_sci.write_text(json.dumps({"paper_claims": {"err": {"value": 1.5e-5, "unit": "", "label": "误差", "context_keywords": ["误差"]}}}, ensure_ascii=False), encoding="utf-8")
+            self.assertEqual(audit.audit(str(p_ok), contest="cumcm", numbers_path=str(fn_sci))["status"], "PASS")
+
+            p_leak = td / "leak.md"
+            p_leak.write_text("已完成门禁 W1 校验。\nAI 使用声明：无。", encoding="utf-8")
+            self.assertEqual(audit.audit(str(p_leak), contest="cumcm")["status"], "FAIL")
+
+            p_mix = td / "mix.md"
+            p_mix.write_text("如图 1、图 2.1 和图 2.3 所示。\nAI 使用声明：无。", encoding="utf-8")
+            rep_mix = audit.audit(str(p_mix), contest="cumcm")
+            self.assertEqual(rep_mix["status"], "FAIL")
+            self.assertTrue(any("2.2" in str(item) for item in rep_mix["p0_issues"]), rep_mix["p0_issues"])
+
     def test_doctor_json_output(self):
         """doctor.py --json must always emit valid structured JSON without crashing."""
         res = subprocess.run(

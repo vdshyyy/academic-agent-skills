@@ -277,16 +277,25 @@ def clean_dataframe(
         imp_cols = []
         for c in df.columns:
             if mr.is_real_numeric(df[c]) and not c.endswith("_was_missing") and df[c].isna().any():
-                val = float(df[c].median() if impute_numeric == "median" else df[c].mean())
-                df[c] = df[c].fillna(val)
-                imp_cols.append(f"`{c}`={val:.3g}")
+                fin = df[c].replace([np.inf, -np.inf], np.nan).dropna()
+                if not fin.empty:
+                    val = float(fin.median() if impute_numeric == "median" else fin.mean())
+                    df[c] = df[c].fillna(val)
+                    imp_cols.append(f"`{c}`={val:.3g}")
         if imp_cols:
             global_ops.append(f"[决策] 数值列 {impute_numeric} 插补（⚠️ 若做 ML 请改为训练集内 fit）：{', '.join(imp_cols)}")
 
     if impute_categorical == "mode":
         imp_cats = []
         for c in df.columns:
-            if not mr.is_real_numeric(df[c]) and df[c].isna().any():
+            if (
+                not mr.is_real_numeric(df[c])
+                and not pd.api.types.is_datetime64_any_dtype(df[c])
+                and not pd.api.types.is_bool_dtype(df[c])
+                and df[c].isna().any()
+                and mr.classify(df[c]) in ("分类", "量表/有序", "高基数")
+                and mr.detect_date_column(df[c]) is None
+            ):
                 m = df[c].mode(dropna=True)
                 if not m.empty:
                     df[c] = df[c].fillna(m.iloc[0])

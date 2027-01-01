@@ -222,7 +222,7 @@ function parseInlineContent(text, bold = false) {
  * @param {string} text - Input text
  * @returns {Array} Array of TextRun and Math objects
  */
-function parseInlineContentWithCitations(text) {
+function parseInlineContentWithCitations(text, defaultBold = false) {
   const children = [];
 
   // Combined regex (priority order):
@@ -240,15 +240,15 @@ function parseInlineContentWithCitations(text) {
     if (match.index > lastIndex) {
       const plainText = text.slice(lastIndex, match.index);
       if (plainText) {
-        children.push(new TextRun(plainText));
+        children.push(new TextRun({ text: plainText, bold: defaultBold }));
       }
     }
 
     if (match[1]) {
-      // **bold** text (also recursively support inline $...$ inside bold)
+      // **bold** text (recursively preserve bold around inline $...$, `code`, or citations)
       const inner = match[1];
-      if (/\$[^$]+\$/.test(inner)) {
-        for (const sub of parseInlineContentWithCitations(inner)) {
+      if (/\$[^$]+\$|`[^`]+`|\[\d+/.test(inner)) {
+        for (const sub of parseInlineContentWithCitations(inner, true)) {
           children.push(sub);
         }
       } else {
@@ -258,6 +258,7 @@ function parseInlineContentWithCitations(text) {
       // `inline code`
       children.push(new TextRun({
         text: match[2],
+        bold: defaultBold,
         font: { ascii: 'Consolas', hAnsi: 'Consolas', eastAsia: 'SimSun' },
         size: 21,
       }));
@@ -265,6 +266,7 @@ function parseInlineContentWithCitations(text) {
       // Citation [n] - convert to superscript
       children.push(new TextRun({
         text: match[3],
+        bold: defaultBold,
         superScript: true,
       }));
     } else {
@@ -280,11 +282,11 @@ function parseInlineContentWithCitations(text) {
   }
 
   if (lastIndex < text.length) {
-    children.push(new TextRun(text.slice(lastIndex)));
+    children.push(new TextRun({ text: text.slice(lastIndex), bold: defaultBold }));
   }
 
   if (children.length === 0) {
-    children.push(new TextRun(text));
+    children.push(new TextRun({ text, bold: defaultBold }));
   }
 
   return children;
@@ -571,7 +573,7 @@ function centeredText(text, options = {}) {
 function bullet(text) {
   return new Paragraph({
     numbering: { reference: 'bullets', level: 0 },
-    children: containsMath(text) || containsCitation(text)
+    children: containsMath(text) || containsCitation(text) || containsBoldOrCode(text)
       ? parseInlineContentWithCitations(text)
       : [new TextRun(text)],
   });
@@ -887,8 +889,10 @@ function buildContentFromMarkdown(markdownPath) {
 
     if (/^##\s+/.test(line)) {
       const text = line.replace(/^##\s+/, '').trim();
+      const enableChapterBreaks = process.argv.includes('--chapter-breaks')
+        || (!process.argv.includes('--no-chapter-breaks') && lines.filter((l) => l.trim()).length >= 100);
       if (/^[\u4e00-\u5341]+\u3001/.test(text)) {
-        if (mainHeadingCount > 0) {
+        if (mainHeadingCount > 0 && enableChapterBreaks) {
           content.push(pageBreak());
         }
         mainHeadingCount += 1;
@@ -1070,11 +1074,10 @@ function threeLineTable(headers, rows, colWidths) {
   if (colWidths.length !== n) throw new Error('colWidths length must match headers length');
 
   const cellOf = (text, w, borders, bold = false) => {
-    const cleanText = String(text).replace(/^\*\*(.+)\*\*$/, '$1');
-    const isBold = bold || /^\*\*(.+)\*\*$/.test(String(text));
-    const cellChildren = containsMath(cleanText)
-      ? parseInlineContent(cleanText, isBold)
-      : [new TextRun({ text: cleanText, bold: isBold })];
+    const rawText = String(text);
+    const cellChildren = (containsMath(rawText) || containsBoldOrCode(rawText) || containsCitation(rawText))
+      ? parseInlineContentWithCitations(rawText, bold)
+      : [new TextRun({ text: rawText, bold })];
 
     return new TableCell({
       width:   { size: w, type: WidthType.DXA },
@@ -1203,6 +1206,7 @@ function formula(latex, number) {
     })],
   });
   
+  const numStr = (number === undefined || number === null) ? '' : String(number).trim();
   const numberCell = new TableCell({
     width: { size: 567, type: WidthType.DXA },
     borders: noBorders,
@@ -1211,7 +1215,7 @@ function formula(latex, number) {
     children: [new Paragraph({
       alignment: AlignmentType.RIGHT,
       indent: { firstLine: 0 },
-      children: [new TextRun(`(${number})`)],
+      children: numStr ? [new TextRun(`(${numStr})`)] : [],
     })],
   });
   
@@ -1358,57 +1362,57 @@ const CONTENT = INPUT_MARKDOWN
         alignment: AlignmentType.CENTER,
         spacing:   { before: 0, after: 240 },
         indent:    { firstLine: 0 },
-        children:  [new TextRun({ text: '????', bold: true, size: 36,
+        children:  [new TextRun({ text: '学术论文排版示例', bold: true, size: 36,
                                   font: { ascii: 'Cambria Math', eastAsia: 'SimHei', hAnsi: 'Cambria Math' } })],
       }),
       new Paragraph({
         alignment: AlignmentType.CENTER,
         indent:    { firstLine: 0 },
-        children:  [new TextRun({ text: '??', bold: true })],
+        children:  [new TextRun({ text: '摘要', bold: true })],
       }),
-      body('???????????Q-learning????????????????'),
+      body('本文展示基于原生 Word OMML 公式、三线表与 GB/T 7714 参考文献格式的中文学术文档自动生成示例，以 Q-learning 值迭代更新公式为例说明排版规范。'),
       new Paragraph({
         indent:    { firstLine: 0 },
         children:  [
-          new TextRun({ text: '\u5173\u952e\u8bcd\uff1a', bold: true }),
-          new TextRun('?????Q-learning?????????'),
+          new TextRun({ text: '关键词：', bold: true }),
+          new TextRun('强化学习；Q-learning；原生公式；学术排版'),
         ],
       }),
       pageBreak(),
-      h1Manual('????'),
+      h1Manual('一、引言'),
       blank(),
-      body('?????Reinforcement Learning??????????????'),
-      h2('????'),
+      body('强化学习（Reinforcement Learning）通过智能体与环境的持续交互学习最优决策策略。'),
+      h2('研究背景'),
       blank(),
-      body('??????????????????[1][2]'),
-      h3('????'),
+      body('无模型时序差分方法在离散状态空间优化问题中具有广泛适用性[1][2]。'),
+      h3('核心更新机制'),
       blank(),
-      body('?????????????????'),
+      body('状态-动作价值函数随采样回报逐步收敛至最优贝尔曼不动点。'),
       blank(),
-      body('Q-Learning ??????:'),
+      body('Q-Learning 核心递推更新公式如下：'),
       blank(),
       formula('Q_n(x, a) = (1 - \\alpha_n) Q_{n-1}(x, a) + \\alpha_n [r_n + \\gamma V_{n-1}(y_n)]', 1),
       blank(),
       blank(),
-      tableCaption('? 1-1 ????'),
+      tableCaption('表 1-1 主要符号说明'),
       threeLineTable(
-        ['??', '??'],
+        ['符号', '含义'],
         [
-          ['S',   '????????????????'],
-          ['A',   '?????????????????'],
-          ['Q?(x,a)', 'Q?????n??????x???a???'],
+          ['S', '离散有限状态空间集合'],
+          ['A', '智能体在各状态下的可执行动作集合'],
+          ['$Q_n(x, a)$', '第 $n$ 次迭代后状态 $x$ 下动作 $a$ 的价值估计'],
         ],
         [1800, 7270]
       ),
       blank(),
-      h1Manual('????'),
+      h1Manual('二、结论'),
       blank(),
-      body('????????? Q-learning ???'),
+      body('本示例验证了标题层级、原生公式编号、三线表与参考文献的自动化输出链路。'),
       pageBreak(),
       new Paragraph({
         heading: HeadingLevel.HEADING_1,
         indent:  { firstLine: 0 },
-        children: [new TextRun('????')],
+        children: [new TextRun('参考文献')],
       }),
       blank(),
       ref('Watkins C J C H, Dayan P. Q-learning[J]. Machine learning, 1992, 8(3): 279-292.'),

@@ -24,7 +24,7 @@ from collections import Counter
 
 
 INTERNAL_LEAK_PATTERNS = [
-    r"\b(?:M1|P1|P2|W1|W2)\b",
+    r"(?:门禁|质检|检查点|审查|评审|复核|验证|交付|里程碑|节点)\s*(?:M1|P1|P2|W1|W2)\b|\b(?:M1|P1|P2|W1|W2)\s*(?:门禁|质检|检查点|审查|回执|简报|大纲|冻结)",
     r"Subagent",
     r"复现清单",
     r"证据大纲",
@@ -186,20 +186,20 @@ def check_numbering(text, label_zh, label_en):
         return {"count": 0, "unique": [], "missing": [], "single_mention_suspects": []}
 
     missing = []
-    if hier_groups and not flat_nums:
+    if flat_nums:
+        flat_counts = Counter(flat_nums)
+        missing.extend(x for x in range(1, max(flat_counts) + 1) if x not in flat_counts)
+    if hier_groups:
         # Hierarchical chapter numbering (e.g. 图 1.1, 图 2.1, 图 4.1): check continuity within each chapter
         for ch_i in sorted(hier_groups):
             sub_cnts = Counter(hier_groups[ch_i])
             for sub_i in range(1, max(sub_cnts) + 1):
                 if sub_i not in sub_cnts:
                     missing.append(f"{ch_i}.{sub_i}")
-        counts = Counter(all_keys)
-        max_num = max(all_keys, key=lambda s: tuple(int(x) for x in s.split(".")))
-    else:
-        counts = Counter(flat_nums)
-        uniq = sorted(counts.keys())
-        missing = [x for x in range(1, max(uniq) + 1) if x not in counts]
-        max_num = max(uniq)
+    counts = Counter(all_keys)
+    max_num = max(all_keys, key=lambda s: tuple(int(x) for x in s.split(".")))
+    if "." not in max_num:
+        max_num = int(max_num)
     single_mentions = sorted([str(k) for k, v in counts.items() if v == 1])
     return {
         "total_mentions": len(all_keys),
@@ -241,6 +241,29 @@ def _build_numeric_candidates(val, key_hint="", decimals=None):
                     trimmed = s.rstrip("0").rstrip(".")
                     if trimmed and (trimmed not in ("0", "-0") or v == 0.0):
                         candidates.add(trimmed)
+            # Scientific notation forms (e.g. 1.5e-5 -> 1.5×10^-5, 1.5×10⁻⁵, 1.5\times 10^{-5})
+            if v != 0.0 and (abs(v) < 1e-3 or abs(v) >= 1e5):
+                _sup_map = str.maketrans("0123456789-+", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺")
+                for m_dec in (1, 2, 3):
+                    sci_raw = f"{v:.{m_dec}e}"
+                    m_part, e_part = sci_raw.split("e")
+                    e_int = int(e_part)
+                    e_str = str(e_int)
+                    e_sup = e_str.translate(_sup_map)
+                    m_variants = {m_part}
+                    if "." in m_part:
+                        m_trim = m_part.rstrip("0").rstrip(".")
+                        if m_trim:
+                            m_variants.add(m_trim)
+                    for mv in m_variants:
+                        candidates.add(f"{mv}e{e_str}")
+                        candidates.add(f"{mv}E{e_str}")
+                        candidates.add(f"{mv}×10^{e_str}")
+                        candidates.add(f"{mv}×10^{{{e_str}}}")
+                        candidates.add(f"{mv}×10{e_sup}")
+                        candidates.add(f"{mv} × 10^{e_str}")
+                        candidates.add(f"{mv}*10^{e_str}")
+                        candidates.add(f"{mv}\\times 10^{{{e_str}}}")
     else:
         candidates.add(str(val).strip())
     return [c for c in sorted(candidates, key=len, reverse=True) if c]

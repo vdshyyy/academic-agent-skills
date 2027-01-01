@@ -108,7 +108,7 @@ def detect_numeric_sentinels(s: pd.Series) -> List[Tuple[float, int]]:
     """检出数值列中疑似哨兵伪值（-999 / 9999 / 999999 等），耐受高比例（如 30%）污染不崩溃。"""
     if not is_real_numeric(s):
         return []
-    v = s.dropna()
+    v = s.replace([np.inf, -np.inf], np.nan).dropna()
     if len(v) < 8:
         return []
     found: List[Tuple[float, int]] = []
@@ -131,14 +131,20 @@ def detect_numeric_sentinels(s: pd.Series) -> List[Tuple[float, int]]:
 
 
 def strip_numeric_token(val: str) -> Tuple[Optional[float], bool]:
-    """尝试把带货币符号/千分位逗号/百分号的脏数字文本解析为浮点，返回 (值, 是否百分号)。"""
+    """尝试把带货币符号/千分位逗号/百分号/前置负号的脏数字文本解析为浮点，返回 (值, 是否百分号)。"""
     s = str(val).strip()
     if not s or s.lower() in TEXT_PSEUDO_NULLS:
         return None, False
     is_pct = s.endswith("%")
-    s_clean = s.rstrip("%").strip()
+    s_clean = s.rstrip("%").strip().replace("−", "-")
+    sign = ""
+    if s_clean.startswith(("-", "+")):
+        sign = s_clean[0]
+        s_clean = s_clean[1:].strip()
     s_clean = re.sub(r"^[¥￥$€£\s]+", "", s_clean)
-    s_clean = s_clean.replace("−", "-").replace(",", "").replace(" ", "")
+    if sign and s_clean.startswith(("-", "+")):
+        return None, False
+    s_clean = (sign + s_clean).replace(",", "").replace(" ", "")
     try:
         num = float(s_clean)
         if math.isfinite(num):
@@ -287,8 +293,9 @@ def classify(s: pd.Series) -> str:
     if pd.api.types.is_bool_dtype(s):
         return "布尔"
     if is_real_numeric(s):
-        v = s.dropna()
-        if v.nunique() <= 7 and (v == v.astype(int)).all() and 0 <= v.min() and v.max() <= 7:
+        raw_v = s.dropna()
+        v = raw_v.replace([np.inf, -np.inf], np.nan).dropna()
+        if len(v) == len(raw_v) and len(v) > 0 and v.nunique() <= 7 and (v == np.floor(v)).all() and 0 <= v.min() and v.max() <= 7:
             return "量表/有序"
         return "数值"
     dd = detect_date_column(s)
@@ -354,7 +361,7 @@ def missing_mechanism(df: pd.DataFrame, col: str) -> Optional[str]:
 
 # ---------------------------------------------------------------- 异常值
 def outlier_counts(s: pd.Series) -> Tuple[int, int]:
-    v = s.dropna()
+    v = s.replace([np.inf, -np.inf], np.nan).dropna()
     if len(v) < 8:
         return 0, 0
     q1, q3 = v.quantile(0.25), v.quantile(0.75)

@@ -1015,7 +1015,12 @@ def _is_glyph_issue(msg: str) -> bool:
     low = msg.lower()
     if "findfont:" in low and "falling back" in low:
         return False
-    return ("missing from font" in low) or ("glyph" in low and "missing" in low)
+    return (
+        ("missing from font" in low)
+        or ("does not have a glyph" in low)
+        or ("substituting with a dummy symbol" in low)
+        or ("glyph" in low and "missing" in low)
+    )
 
 
 def audit_figure(

@@ -131,17 +131,20 @@ def main(path):
 
     # 字数分布
     lens = [len(re.sub(r"\s", "", b)) for _, b in bodies]
-    mean = statistics.mean(lens) if lens else 0
-    sd = statistics.pstdev(lens) if len(lens) > 1 else 0
-    cv = sd / mean if mean else 0
-    lo, hi = min(lens), max(lens)
-    print(f"\n[字数] 均值 {mean:.0f}  标准差 {sd:.0f}  变异系数 {cv:.2f}"
-          f"  {'✓ 有起伏' if cv > 0.25 else '← 太均匀，每页一样满'}")
-    print(f"    最短 p{lens.index(lo)+1}（{lo} 字）  最长 p{lens.index(hi)+1}（{hi} 字）")
-    if lo > 40:
-        print("    ← 没有「一句话」页：至少留一页 ≤ 20 字")
-    if mean and hi < mean * 1.4:
-        print("    ← 没有「讲透」页：至少一页 ≥ 均值 1.4 倍")
+    if not lens:
+        print("\n[字数] 0 页（空演示文稿）")
+    else:
+        mean = statistics.mean(lens)
+        sd = statistics.pstdev(lens) if len(lens) > 1 else 0
+        cv = sd / mean if mean else 0
+        lo, hi = min(lens), max(lens)
+        print(f"\n[字数] 均值 {mean:.0f}  标准差 {sd:.0f}  变异系数 {cv:.2f}"
+              f"  {'✓ 有起伏' if cv > 0.25 else '← 太均匀，每页一样满'}")
+        print(f"    最短 p{lens.index(lo)+1}（{lo} 字）  最长 p{lens.index(hi)+1}（{hi} 字）")
+        if lo > 40:
+            print("    ← 没有「一句话」页：至少留一页 ≤ 20 字")
+        if mean and hi < mean * 1.4:
+            print("    ← 没有「讲透」页：至少一页 ≥ 均值 1.4 倍")
 
     # 空 callout（删了字但没删色块）
     empty = [no for no, _, _, cs, _ in pages if cs and not any(c.strip() for c in cs)]
