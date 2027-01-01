@@ -55,6 +55,17 @@ def normalize_date_text(val: str) -> str:
     return re.sub(r"(\d{4})\.(\d{1,2})\.(\d{1,2})", r"\1/\2/\3", s)
 
 
+def parse_datetime_safe(series: pd.Series) -> pd.Series:
+    """跨 pandas 2.x/3.x 安全解析混合格式与混合时区日期文本，避免 Mixed timezones ValueError 或 object 退化。"""
+    try:
+        dt = pd.to_datetime(series, errors="coerce", format="mixed")
+    except ValueError:
+        dt = pd.to_datetime(series, errors="coerce", format="mixed", utc=True)
+    if not pd.api.types.is_datetime64_any_dtype(dt):
+        dt = pd.to_datetime(series, errors="coerce", format="mixed", utc=True)
+    return dt
+
+
 def strip_tz_naive(dt_series: pd.Series) -> pd.Series:
     """将带时区或混合时区的 datetime Series 统一转为 UTC 后去时区（tz-naive），避免与本地 Timestamp 比较崩栈。"""
     if dt_series.empty:
@@ -251,7 +262,7 @@ def detect_date_column(s: pd.Series) -> Optional[Dict]:
         return None
     formats = sorted({_date_pattern(v) for v in real_vals if _DATE_LIKE_RE.match(v)})
     norm = pd.Series([normalize_date_text(v) for v in real_vals])
-    dt = pd.to_datetime(norm, errors="coerce", format="mixed")
+    dt = parse_datetime_safe(norm)
     invalid_mask = dt.isna()
     inv_cnt = int(invalid_mask.sum())
     inv_samples = [real_vals[i] for i in range(len(real_vals)) if invalid_mask.iloc[i]][:3]

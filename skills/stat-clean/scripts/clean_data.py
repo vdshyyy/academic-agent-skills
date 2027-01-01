@@ -132,7 +132,7 @@ def clean_dataframe(
             if dd is not None and not dd["is_native"]:
                 non_na_mask = s.notna()
                 norm_txt = s[non_na_mask].astype(str).map(mr.normalize_date_text)
-                parsed_dt = pd.to_datetime(norm_txt, errors="coerce", format="mixed")
+                parsed_dt = mr.parse_datetime_safe(norm_txt)
                 bad = parsed_dt.isna()
                 fail_count = int(bad.sum())
                 if fail_count:
