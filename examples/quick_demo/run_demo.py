@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Single-Dataset End-to-End Reproducible Demo for academic-agent-skills (up to 6 full stages).
+Single-Dataset End-to-End Reproducible Demo for academic-workbench-skills (up to 6 full stages).
 
 Exercises 6 core skills on ONE shared dataset with strict structured handoff (default seed=42):
   0. Generate ONE synthetic dirty CSV (`raw_experiment.csv`) with sentinel -999,
@@ -385,7 +385,7 @@ $$t = \\frac{{\\bar{{x}}_1 - \\bar{{x}}_2}}{{\\sqrt{{s_1^2 / n_1 + s_2^2 / n_2}}
                     "kicker": "AUTOMATED REPRODUCIBLE DEMO",
                     "title": "微网优化策略实证对比汇报",
                     "subtitle": f"基于同一清洗数据集与结构化统计结果（seed={args.seed}）自动生成",
-                    "meta": "academic-agent-skills · office-ppt-free",
+                    "meta": "academic-workbench-skills · office-ppt-free",
                 },
                 {
                     "kind": "stats",

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-doctor.py — Zero-dependency environment health check for academic-agent-skills.
+doctor.py — Zero-dependency environment health check for academic-workbench-skills.
 
 Checks Python core/optional packages, Node.js & skills/office-word/node_modules,
 document renderers (Windows Office COM / LibreOffice), headless browsers (Chrome/Edge),
@@ -207,7 +207,7 @@ def run_checks() -> Dict[str, Any]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Check environment readiness for academic-agent-skills.")
+    ap = argparse.ArgumentParser(description="Check environment readiness for academic-workbench-skills.")
     ap.add_argument("--json", action="store_true", help="Output JSON report")
     args = ap.parse_args()
 
@@ -215,7 +215,7 @@ def main() -> None:
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     else:
-        print(f"=== academic-agent-skills Doctor [{report['overall']}] ===")
+        print(f"=== academic-workbench-skills Doctor [{report['overall']}] ===")
         print(f"{'STATUS':<8} {'CATEGORY':<16} {'ITEM':<42} DETAIL")
         print("-" * 96)
         for r in report["checks"]:

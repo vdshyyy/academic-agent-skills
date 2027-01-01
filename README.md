@@ -1,8 +1,13 @@
-# Academic Agent Skills (`academic-agent-skills`)
+# Academic Workbench Skills (`academic-workbench-skills`)
 
-一套面向 **统计学、科研实证、学术可视化、视觉终检、中文 Office 排版与数学建模竞赛** 的开源 AI Agent Skills 套件——共 **17 个活跃 Skill + 2 个静默共享库**，遵循开放 [Agent Skills](https://agentskills.io/) 标准（`SKILL.md`），兼容 **Antigravity、Claude Code、Codex、Cursor** 等主流 Agent。
+一套面向**高校课程论文、毕业设计、数学建模与科研日常**的**中文人机协同（Human-in-the-Loop）学术工作台技能套件**——共 **17 个活跃 Skill + 2 个静默共享库**，遵循开放 [Agent Skills](https://agentskills.io/) 标准（`SKILL.md`），兼容 **Antigravity、Claude Code、Codex、Cursor** 等主流 Agent。
 
-所有 Skill 均明确了 **相邻技能双向路由与三层规则边界（科学红线 / 工程基线 / 可覆写视觉偏好）**，配有 **Ubuntu + Windows 双平台 GitHub Actions CI（语法/断链/13 项行为与统计学解析标准答案对照单测/54 套绘图模板全量冒烟/6 阶段含原生 Word OMML `.docx` 与 `.pptx` 成品端到端复现 Demo）** 及 **2026 国赛 B/C 双题零记忆全流程实跑样图**，强调 **离线纯 Python 可复现、确定性脚本辅助校验、独立视觉审校与跨平台 Office 渲染**（正式科研结论仍建议结合领域知识人工复核）。
+> **核心理念**：人负责把控选题思路、数学模型与学术判断；确定性脚本负责兜底脏表体检清洗、统计诊断、高审美论文绘图、中文原生 Word OMML / PPT 排版与数值一致性核对——把最容易让 AI 静默翻车的工程脏活锁进代码护栏里。
+
+- **开箱核心优势**：中文学术场景原生友好（原生可编辑 Word OMML 公式、GB/T 7714 文献、中文三线表、中文字体防缺字与 PPT 排版）· 54 套离线科研绘图模板 + 8 类真数据一行出图 CLI · 跨模块数据指纹防错配 · Ubuntu + Windows 双平台 CI（16 项单元与统计真值反例单测、54 套模板冒烟、6 阶段真 `.docx`/`.pptx` 闭环）+ 完整 PDE 动边界数模零版权一键复现工程。
+- **定位与非目标（Scope & Non-Goals）**：
+  - ✅ **最适合**：课程论文/实验报告、毕业论文辅助、数学建模训练与工程复现、高质量科研绘图与中文 Office 学术排版；
+  - ⚠️ **不是什么**：本套件是**人机协同效率工具箱**，**并非**“无人工复核的自动科研系统”，也不能替代研究者对模型创新性、统计口径与学术结论的独立复核（正式期刊投稿或复杂实证研究请务必结合领域知识人工把关）。
 
 ---
 
@@ -175,9 +180,9 @@
 
 ### 1. 复制到你的 Agent 全局 Skills 目录
 ```bash
-git clone --depth=1 https://github.com/vdshyyy/academic-agent-skills.git
+git clone --depth=1 https://github.com/vdshyyy/academic-workbench-skills.git
 ```
-将 `academic-agent-skills/skills/` 下的全部子文件夹（**注意保留两个静默共享库 `viz-shared` 和 `math-shared`**）复制到你所用 Agent 的 skills 目录：
+将 `academic-workbench-skills/skills/` 下的全部子文件夹（**注意保留两个静默共享库 `viz-shared` 和 `math-shared`**）复制到你所用 Agent 的 skills 目录：
 - **Antigravity / 通用 `.agents` 标准**：`~/.agents/skills/`
 - **Claude Code**：`~/.claude/skills/`（或项目内 `.claude/skills/`）
 - **Codex**：`~/.codex/skills/`

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Core behavioral & statistical-oracle unit tests for academic-agent-skills (run in CI and locally)."""
+"""Core behavioral & statistical-oracle unit tests for academic-workbench-skills (run in CI and locally)."""
 from __future__ import annotations
 
 import importlib.util

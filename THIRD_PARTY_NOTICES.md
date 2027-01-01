@@ -1,6 +1,6 @@
 # Third-Party Notices & Attributions
 
-This repository (`academic-agent-skills`) is licensed under the **MIT License** (see [`LICENSE`](LICENSE)).
+This repository (`academic-workbench-skills`) is licensed under the **MIT License** (see [`LICENSE`](LICENSE)).
 Several skills build upon or incorporate open-source components whose original copyright notices, licenses, and asset restrictions remain in full effect within their respective directories:
 
 1. **`skills/office-word`**
