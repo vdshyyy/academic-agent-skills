@@ -1010,6 +1010,14 @@ def audit_visual_aesthetics(fig: mpl.figure.Figure, renderer=None) -> List[str]:
     return warns
 
 
+def _is_glyph_issue(msg: str) -> bool:
+    """Return True only for real missing-glyph / tofu issues, ignoring benign Linux weight fallbacks."""
+    low = msg.lower()
+    if "findfont:" in low and "falling back" in low:
+        return False
+    return ("missing from font" in low) or ("glyph" in low and "missing" in low)
+
+
 def audit_figure(
     fig: mpl.figure.Figure,
     *,
@@ -1042,13 +1050,13 @@ def audit_figure(
             fig.canvas.draw()
             for w in caught:
                 msg = str(w.message)
-                if "missing from font" in msg.lower() or "glyph" in msg.lower():
+                if _is_glyph_issue(msg):
                     issues.append(f"MISSING_GLYPH: {msg}")
     finally:
         mpl_logger.removeHandler(cap)
 
     for rec in log_records:
-        if "missing from font" in rec.lower() or "glyph" in rec.lower():
+        if _is_glyph_issue(rec):
             issues.append(f"MISSING_GLYPH_LOG: {rec}")
 
     renderer = fig.canvas.get_renderer()

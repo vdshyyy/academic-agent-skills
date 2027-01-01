@@ -1,11 +1,6 @@
 ---
 name: plot-multivar
-description: >-
-  多元统计、降维聚类与高阶相关性复合图科研绘图 skill（纯 Python Matplotlib + SciPy + Scikit-Learn 离线可跑，零小众包依赖）。
-  共享 viz-shared 统一配色与渐变引擎（默认 A 撞色鲜明，次选 B 杂志陶青，备选 C NPG / D Lancet / E Okabe-Ito / F 撞色沉稳；单向排序渐变统一用 4 套锁定渐变）。
-  内置 9 套顶刊高频多元统计模板：PCA/PCoA 双标图（95% 置信椭圆 + 边际密度 + 载荷箭头）、分层聚类热图（Clustermap 树状图 + 分组色带）、Mantel 检验网络相关热图、双指标对角分割三角热图（气泡 + 色块 + FDR 星号）、三元成分图（Ternary Plot）、因子/PCA 碎石图 + 载荷热图双联、结构方程/中介效应路径与效应分解图（SEM）、RDA 冗余分析三标图（置换检验 R²）、分组散点矩阵 + 无缝上三角相关热图组合（Pairs + Corr）。
-  Use when 用户需要绘制 PCA/PCoA/RDA 降维置信椭圆双标或三标图、分层聚类热图 Clustermap、Mantel 检验网络热图、双变量三角相关矩阵、散点矩阵+相关热图组合、三元成分图、碎石图与因子载荷矩阵、带实测系数/R²的结构方程 SEM 路径或中介效应分解图。
-  Do NOT use for 常规杂志风统计单图（用 plot-editorial）、经典单变量/回归诊断/生存分析/多面板拼版（用 plot-sci）、机器学习 ROC/SHAP/泰勒图（用 plot-ml）、桑基/和弦/UpSet/共现网络（用 plot-network）、无实测系数的纯理论因果 DAG/概率图模型/分层管道/伪代码框（用 plot-diagram）或解析数学难题（用 plot-wolfram）。
+description: 多元统计、降维聚类与高阶相关性绘图（9 套离线模板 + plot_cli.py）：覆盖 PCA/PCoA 双标图（区分数据聚集与 Hotelling T² 均值椭圆）、Clustermap 聚类热图、Mantel 网络热图、三角热图、三元图、碎石载荷、实证 SEM 路径、RDA 三标图与散点相关矩阵。Use when 绘制多元降维、高阶相关或带实测系数的 SEM。Do NOT use for 常规单图（plot-editorial）、统计诊断（plot-sci）、ML/SHAP（plot-ml）、桑基/UpSet（plot-network）或纯理论 DAG/流程图（plot-diagram）。
 ---
 
 # Multivariate & High-Order Correlation Viz Skill（多元统计、降维与高阶关联）

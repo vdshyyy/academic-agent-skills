@@ -1,11 +1,6 @@
 ---
 name: plot-sci
-description: >-
-  顶刊科研多面板拼版与经典统计学诊断绘图 skill（Nature / Science / IEEE / 中文核心标准）。
-  纯 Python Matplotlib + SciPy + Statsmodels 离线可跑，共享 viz-shared 统一配色引擎（默认 A 撞色鲜明，次选 B 杂志陶青，备选 C NPG / D Lancet / E Okabe-Ito / F 撞色沉稳）。
-  内置 8 套高频学术与统计学模板：非等比 a/b/c/d 多面板组合、分组检验+自动显著性括号、回归诊断四联图（残差/Q-Q/Scale-Location/Cook距离）、Bland-Altman 一致性图、Kaplan-Meier 生存曲线+风险表+Log-rank检验、效应量-显著性火山图、Gardner-Altman 配对估算双联图、灰度印刷友好多曲线误差带。
-  Use when 用户需要期刊投稿级多面板复合图（严格单/双栏毫米宽、无主标题归图注、a/b/c/d 粗体面板标、灰度双编码）或经典统计学诊断图（Q-Q图/残差诊断/Bland-Altman/生存曲线KM/火山图/配对估算/显著性检验括号）。
-  Do NOT use for 杂志叙事风常规统计单图（优先 plot-editorial）、机器学习评估/SHAP/泰勒图（用 plot-ml）、多元降维/Mantel/三元图（用 plot-multivar）、桑基/和弦/UpSet网络（用 plot-network）、流程框架/样本流失/因果DAG/伪代码框（用 plot-diagram）或解析数学难题（用 plot-wolfram）。
+description: 顶刊多面板拼版与经典统计学诊断绘图（Nature/IEEE/中文核心标准，8 套模板 + plot_cli.py）：覆盖 a/b/c/d 拼版、分组显著性括号、回归四联诊断、Bland-Altman、KM 生存+风险表、火山图、配对估算、灰度误差带。Use when 需要投稿级拼版或经典统计诊断图。Do NOT use for 常规单图（plot-editorial）、ML/SHAP（plot-ml）、降维/SEM（plot-multivar）、网络/桑基（plot-network）、学术流程图（plot-diagram）或解析数学图（plot-wolfram）。
 ---
 
 # Sci Paper Viz Skill（顶刊多面板拼版与经典统计诊断）

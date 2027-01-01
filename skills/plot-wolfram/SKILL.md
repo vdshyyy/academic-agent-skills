@@ -1,6 +1,6 @@
 ---
 name: plot-wolfram
-description: 仅在 Python/matplotlib 难以绘制或容易画错、效果差的数学图形场景下，调用本机 Mathematica / Wolfram 语言导出论文级 PNG/SVG/PDF：含奇点/渐近线/分段间断的解析函数、复杂隐函数与隐曲面、复杂 3D 曲面、ODE 相图与矢量/流场、或需结合符号计算（求导/求解/解析极值交点）同步标注的图。常规数学图与数据图默认优先用 Python（matplotlib / plot-editorial / plot-sci / plot-ml / plot-multivar / plot-network）。Invoke ONLY when (1) 用户明确指定用 Mathematica / Wolfram，或 (2) 目标数学图属于上述 Python 难画或易失真情形。Do NOT use for 普通光滑 2D 函数曲线、常规多曲线对比、统计数据图或常规热力图。
+description: 调用 Mathematica/WolframScript 绘制 Python 难画或易失真的解析数学图（PNG/SVG/PDF）：含奇点/渐近线/间断函数、复杂隐函数与隐曲面、复杂 3D 曲面、ODE 相图/矢量场及符号求导极值标注。Invoke ONLY when 用户指定 Mathematica/Wolfram 或图形属上述解析难题。Do NOT use for 常规光滑函数或统计数据图（优先 Python plot-*）。
 ---
 
 # plot-wolfram — 用 Mathematica 画 Python 难画好的数学图

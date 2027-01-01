@@ -1,6 +1,6 @@
 ---
 name: plot-diagram
-description: 统计学与科研论文专用「5 类出版级学术图」生成引擎（彻底替代陈旧的“方框+菱形+箭头”传统流程图）。严格按场景决策树输出 5 类高清矢量 HTML/SVG + 300 DPI PNG：([1] 样本清洗与队列流失图 Cohort Attrition Flow、[2] 分层管道架构图 Layered Pipeline、[3] 纯理论因果有向无环图 Causal DAG / 概率图模型 PGM / 状态空间图、[4] 3–5 步极简步骤卡片 Step Timeline、[5] 学术三线伪代码框 Academic Pseudocode Box）。默认锁定 B 杂志陶青配色与 JASA/Biometrika 极简学术版面。Use when the user asks for a flowchart, pipeline diagram, research framework, sample attrition/cleaning/cohort exclusion flow, theoretical causal DAG, state-space/PGM diagram, step timeline, or algorithm pseudocode box. Do NOT use for general data-driven multi-to-multi Sankey/Alluvial flow diagrams (use plot-network), empirical SEM path diagrams with fitted coefficients/R² (use plot-multivar), or statistical data plots (use plot-editorial / plot-sci / plot-ml).
+description: 科研与统计学 5 类出版级学术图引擎（矢量 HTML/SVG + 300 DPI PNG，A4 15 cm 物理字号自检）：队列清洗流失图、分层管道架构图、纯理论因果 DAG/PGM、2–5 步极简卡片、学术三线伪代码框。Use when 绘制研究框架、流程图、样本清洗流失、因果 DAG、步骤时间线或算法伪代码框。Do NOT use for 数据驱动多对多桑基（plot-network）、带拟合系数的实证 SEM（plot-multivar）或统计数据图（plot-editorial/sci/ml）。
 ---
 
 # Plot-Diagram — 统计学与科研 5 类学术图引擎

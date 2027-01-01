@@ -154,44 +154,26 @@ _ACTIVE_THEME: str = "editorial_white"
 
 
 def _font_has_static_bold(font_name: str) -> bool:
-    """Return True if Matplotlib indexes a non-VF regular/bold pair for font_name."""
+    """Delegate to shared viz_core._font_has_static_bold (with standalone fallback)."""
+    vc = _load_shared_viz_core()
+    if vc is not None:
+        return vc._font_has_static_bold(font_name)
     entries = [f for f in fm.fontManager.ttflist if f.name == font_name]
-    if not entries:
-        return False
-    # Reject pure variable-font files (*-VF.ttf) if they only expose thin weight <= 250
-    non_vf = [f for f in entries if "-vf." not in f.fname.lower() and "variable" not in f.fname.lower()]
-    if not non_vf:
-        return False
-    return True
+    return bool(entries and any("-vf." not in f.fname.lower() and "variable" not in f.fname.lower() for f in entries))
 
 
 def resolve_font_stacks(lang: str = "zh") -> Dict[str, List[str]]:
-    """Build safe sans/serif/mono font stacks avoiding Windows VF bold collapse."""
+    """Delegate to shared viz_core.resolve_font_stacks (Single Source of Truth)."""
+    vc = _load_shared_viz_core()
+    if vc is not None:
+        return vc.resolve_font_stacks(lang=lang)
     available = {f.name for f in fm.fontManager.ttflist}
-    cjk_static = [f for f in _STATIC_CJK_CANDIDATES if f in available and _font_has_static_bold(f)]
-    if not cjk_static:
-        cjk_static = [f for f in _STATIC_CJK_CANDIDATES if f in available]
-    if not cjk_static:
-        # Final fallback including Noto Sans SC if nothing else exists
-        for f in ("Noto Sans SC", "DengXian", "SimSun"):
-            if f in available:
-                cjk_static.append(f)
-                break
-
-    en_sans = [f for f in _EN_SANS_CANDIDATES if f in available]
-    en_serif = [f for f in _EN_SERIF_CANDIDATES if f in available]
-    mono = [f for f in _MONO_CANDIDATES if f in available]
-
-    if lang == "zh":
-        sans_stack = list(dict.fromkeys(cjk_static + en_sans + ["DejaVu Sans"]))
-        serif_stack = list(dict.fromkeys(en_serif[:1] + cjk_static + en_serif[1:] + ["DejaVu Serif"]))
-        mono_stack = list(dict.fromkeys(mono + cjk_static + ["DejaVu Sans Mono"]))
-    else:
-        sans_stack = list(dict.fromkeys(en_sans + cjk_static + ["DejaVu Sans"]))
-        serif_stack = list(dict.fromkeys(en_serif + cjk_static + ["DejaVu Serif"]))
-        mono_stack = list(dict.fromkeys(mono + cjk_static + ["DejaVu Sans Mono"]))
-
-    return {"sans": sans_stack, "serif": serif_stack, "mono": mono_stack}
+    cjk = [f for f in _STATIC_CJK_CANDIDATES if f in available]
+    return {
+        "sans": list(dict.fromkeys(cjk + ["DejaVu Sans"])),
+        "serif": list(dict.fromkeys(cjk + ["DejaVu Serif"])),
+        "mono": list(dict.fromkeys(["Consolas"] + cjk + ["DejaVu Sans Mono"])),
+    }
 
 
 def _load_shared_viz_core():
@@ -1376,134 +1358,25 @@ def _is_glyph_issue(msg: str) -> bool:
 
 def audit_figure(fig: plt.Figure, clip_tol_px: float = 3.0, overlap_tol_px: float = 1.5) -> List[Tuple[str, str]]:
     """
-    Deterministic pre-export QA:
+    Deterministic pre-export QA (delegates to shared viz_core.audit_figure as Single Source of Truth):
       - FAIL: missing font glyphs (Chinese tofu / missing minus sign)
-      - WARN: user text clipped outside figure canvas
-      - WARN: overlapping adjacent x/y tick labels
+      - WARN: clipped text, overlapping ticks/labels, and visual aesthetic guardrails
     """
+    vc = _load_shared_viz_core()
+    if vc is not None:
+        rep = vc.audit_figure(fig, tight_bbox=False, check_text_overlap=True, check_aesthetics=True)
+        out: List[Tuple[str, str]] = [("FAIL", m) for m in rep.get("issues", [])]
+        out.extend(("WARN", w) for w in rep.get("warnings", []))
+        return out
+
+    # Minimal standalone fallback if viz-shared is absent
     issues: List[Tuple[str, str]] = []
-    glyph_msgs: List[str] = []
-
-    class _Handler(logging.Handler):
-        def emit(self, record):
-            msg = record.getMessage()
-            if _is_glyph_issue(msg):
-                glyph_msgs.append(msg)
-
-    h = _Handler()
-    mpl_logger = logging.getLogger("matplotlib")
-    prev_lvl = mpl_logger.level
-    mpl_logger.setLevel(logging.WARNING)
-    mpl_logger.addHandler(h)
-    try:
-        with warnings.catch_warnings(record=True) as wlist:
-            warnings.simplefilter("always")
-            buf = io.BytesIO()
-            fig.savefig(buf, format="png", dpi=100, facecolor=fig.get_facecolor())
-            buf.close()
-        for w in wlist:
-            s = str(w.message)
-            if _is_glyph_issue(s):
-                glyph_msgs.append(s)
-    finally:
-        mpl_logger.removeHandler(h)
-        mpl_logger.setLevel(prev_lvl)
-
-    uniq_glyphs = list(dict.fromkeys(glyph_msgs))
-    if uniq_glyphs:
-        issues.append(("FAIL", f"Missing glyphs detected: {' | '.join(uniq_glyphs[:3])}"))
-
-    renderer = fig.canvas.get_renderer()
-    W, H = float(fig.bbox.width), float(fig.bbox.height)
-    tick_ids = {
-        id(tl)
-        for ax in fig.axes
-        for tl in (*ax.get_xticklabels(), *ax.get_yticklabels())
-    }
-
-    clipped = []
-    for t in fig.findobj(mtext.Text):
-        if id(t) in tick_ids:
-            continue
-        try:
-            if not t.get_visible() or not t.get_text().strip():
-                continue
-            bb = t.get_window_extent(renderer=renderer)
-        except Exception:
-            continue
-        if bb.x0 < -clip_tol_px or bb.y0 < -clip_tol_px or bb.x1 > W + clip_tol_px or bb.y1 > H + clip_tol_px:
-            clipped.append(t.get_text().strip().replace("\n", " ")[:24])
-    if clipped:
-        issues.append(("WARN", f"Text near/outside canvas edge: {list(dict.fromkeys(clipped))[:4]}"))
-
-    # Tick overlap check (skip polar plots where circular ticks follow custom geometry)
-    for ax in fig.axes:
-        if getattr(ax, "name", "") == "polar":
-            continue
-        for axis_name, labels in (("x", ax.get_xticklabels()), ("y", ax.get_yticklabels())):
-            boxes = []
-            for tl in labels:
-                try:
-                    if tl.get_visible() and tl.get_text().strip():
-                        boxes.append(tl.get_window_extent(renderer=renderer))
-                except Exception:
-                    continue
-            if len(boxes) < 2:
-                continue
-            if axis_name == "x":
-                boxes.sort(key=lambda b: b.x0)
-                if any(a.x1 - b.x0 > overlap_tol_px for a, b in zip(boxes, boxes[1:])):
-                    issues.append(("WARN", "Overlapping x-axis tick labels detected"))
-                    break
-            else:
-                boxes.sort(key=lambda b: b.y0)
-                if any(a.y1 - b.y0 > overlap_tol_px for a, b in zip(boxes, boxes[1:])):
-                    issues.append(("WARN", "Overlapping y-axis tick labels detected"))
-                    break
-
-    # Free-text pairwise collision check (catches crowded bar labels, spaghetti labels, dense annotations)
-    free_boxes = []
-    for ax in fig.axes:
-        if not ax.get_visible():
-            continue
-        for t in ax.texts:
-            if not t.get_visible() or not t.get_text().strip():
-                continue
-            try:
-                bb = t.get_window_extent(renderer=renderer)
-            except Exception:
-                continue
-            if bb.width > 1.0 and bb.height > 1.0:
-                free_boxes.append((t.get_text().strip().replace("\n", " ")[:22], bb))
-    overlaps = []
-    for i in range(len(free_boxes)):
-        lbl1, b1 = free_boxes[i]
-        for j in range(i + 1, len(free_boxes)):
-            lbl2, b2 = free_boxes[j]
-            ix0, iy0 = max(b1.x0 + 1.5, b2.x0 + 1.5), max(b1.y0 + 1.5, b2.y0 + 1.5)
-            ix1, iy1 = min(b1.x1 - 1.5, b2.x1 - 1.5), min(b1.y1 - 1.5, b2.y1 - 1.5)
-            if ix1 > ix0 and iy1 > iy0:
-                inter = (ix1 - ix0) * (iy1 - iy0)
-                min_a = max(min((b1.x1 - b1.x0) * (b1.y1 - b1.y0), (b2.x1 - b2.x0) * (b2.y1 - b2.y0)), 1e-6)
-                if inter / min_a >= 0.14:
-                    overlaps.append(f"'{lbl1}' vs '{lbl2}'")
-    if overlaps:
-        sample = "; ".join(overlaps[:4])
-        extra = f" (+{len(overlaps) - 4} more)" if len(overlaps) > 4 else ""
-        issues.append(("WARN", f"Overlapping text labels ({len(overlaps)}): {sample}{extra}"))
-
-    # Shared visual aesthetic guardrails from viz-shared/viz_core.py (non-destructive WARN)
-    try:
-        import sys as _sys
-        _vs = str(SKILL_ROOT.parent / "viz-shared")
-        if _vs not in _sys.path:
-            _sys.path.insert(0, _vs)
-        import viz_core as _vc
-        for _w in _vc.audit_visual_aesthetics(fig, renderer=renderer):
-            issues.append(("WARN", _w))
-    except Exception:
-        pass
-
+    with warnings.catch_warnings(record=True) as wlist:
+        warnings.simplefilter("always")
+        fig.canvas.draw()
+    glyphs = [str(w.message) for w in wlist if _is_glyph_issue(str(w.message))]
+    if glyphs:
+        issues.append(("FAIL", f"Missing glyphs detected: {' | '.join(dict.fromkeys(glyphs)[:3])}"))
     return issues
 
 

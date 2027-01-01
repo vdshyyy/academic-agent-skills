@@ -1,6 +1,6 @@
 ---
 name: office-ppt-free
-description: "做中文 PPT（真 .pptx）：用 python-pptx 按 JSON 自由拼版，15 种页型自己摆，不依赖任何模板；文案按「人味」标准写——标题只说这一页是什么、不带数字、不喊口号不总结、不编具体细节。适用于**版式需要定制**的场合：技术答辩（每段代码配一张结果图）、内容结构不规整、找不到合适模板。Invoke when 用户要做 PPT 但强调「代码为主」「每段配图」「自己排版」，或提到「AI 味」「像人写的」「文字太假」「标题太刻意」「标题不要加数字」。Do NOT use for 有合适现成精美模板的常规工作汇报、开题、年终总结或商务提案（那些优先用 `office-ppt-tpl`）。"
+description: 无模板中文 PPT（.pptx）自由拼版：python-pptx 按 JSON 排 15 种页型，配去 AI 味文案规范与 scan.py 扫描。Invoke when 强调「代码+结果图定制答辩」「自由排版」「去 AI 味/标题不要加数字」。Do NOT use for 有现成 .pptx 模板的常规汇报（用 office-ppt-tpl）。
 ---
 
 # office-ppt-free — 做一份像人做的中文 PPT

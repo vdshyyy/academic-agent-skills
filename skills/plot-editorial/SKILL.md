@@ -1,7 +1,6 @@
 ---
 name: plot-editorial
-description: >-
-  日常论文、Word 报告与 PPT 汇报的【默认首选】静态统计图 skill（纯 Python Matplotlib 现代杂志风，3 秒出图，22 套离线模板 + 白/暖米白/暗黑三档画布皮肤 + 自动视觉质检，共享 viz-shared 配色引擎）。覆盖 5 大类常规统计图：时序与结构演变、相关/回归/气泡散点、排名/差值/哑铃/斜率对比、矩阵热图/极坐标/雷达/2D 核密度、分布/云雨/山脊/森林/预测扇形带。Use FIRST for general publication-ready or presentation-grade static statistical charts from data. Do NOT use for 顶刊多面板拼版与经典统计诊断（回归诊断/Bland-Altman/KM 生存/火山图/配对估算/显著性括号转用 `plot-sci`）、机器学习评估与 XAI（ROC/PR/混淆矩阵/校准/泰勒图/SHAP/PDP/消融与龙卷风转用 `plot-ml`）、多元降维与高阶相关（PCA/RDA/聚类热图/Mantel/三角热图/三元图/SEM 转用 `plot-multivar`）、多对多流向与集合网络（桑基/弦图/UpSet/社区网络/矩形树图转用 `plot-network`）、解析数学图（奇点/隐函数/3D 曲面/ODE 相图转用 `plot-wolfram`）或样本清洗流失/分层管道/因果DAG/步骤卡片/伪代码框（转用 `plot-diagram`）。
+description: 常规论文、Word 报告与 PPT 汇报的默认静态统计图技能（22 套离线 Matplotlib 模板 + 12 类 plot_cli.py 真数据快车道 + 自动 QA）：覆盖时序/T5 四格闭环、相关回归/气泡、排名/哑铃/斜率、热图/雷达/2D KDE、云雨/山脊/森林/扇形带。Use FIRST for general static charts. Do NOT use for 顶刊诊断拼版（plot-sci）、ML/SHAP（plot-ml）、降维/Mantel/SEM（plot-multivar）、桑基/UpSet/网络（plot-network）、流程/因果DAG/伪代码框（plot-diagram）或解析数学难题（plot-wolfram）。
 ---
 
 # Editorial Stat Viz Skill（纯 Python 现代杂志风统计绘图）

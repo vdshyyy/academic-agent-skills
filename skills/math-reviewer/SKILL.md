@@ -1,6 +1,6 @@
 ---
 name: math-reviewer
-description: 数学建模第 4 角色（评审官 / 审题与评委自查手）：独立于建模/编程/写作之外的红队对抗质检角色。支持 3 种随叫随到模式——(A) 开赛前逐句审题排雷（抓隐含约束、数据口径与跨问流向）；(B) 国赛 CUMCM / 美赛 MCM-ICM 评委模拟打分与分节体检（摘要六要素、假设依据、求解与灵敏度充分性、证据链锁死）；(C) 交卷前硬核扫雷脚本 audit_paper.py（自动查匿名性泄露、AIGC 高频套话与内部流程词、图表公式断号/孤儿引用、Markdown 残留、AI 声明合规、frozen_numbers 数值一致性）。Invoke when 用户要「审题排雷」「用评委视角评审数模论文」「给数模论文打分自查」「去 AI 味审计」「查匿名泄露」「交卷前终检」「评审手」。Do NOT use for 正向建模选型（用 `math-modeler`）、编写求解代码（用 `math-coder`）或撰写/排版论文正文（用 `math-writer` / `office-word`）。
+description: 数学建模第 4 角色（独立评审官）：支持 (A) 开赛审题排雷；(B) 国赛 CUMCM/美赛 MCM-ICM 评委模拟打分；(C) 交卷前确定性扫雷脚本 audit_paper.py（匿名性、AIGC 套话、内部流程词、OMML 源码泄露、图表断号、AI 声明与 frozen_numbers 数值/单位/跨节冲突核对）。Invoke when 审题排雷、评委打分、去 AI 味或交卷终检。Do NOT use for 建模选型（math-modeler）、写代码（math-coder）或写论文（math-writer）。
 ---
 
 # 评审官（数模第 4 角色）

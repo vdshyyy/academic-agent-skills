@@ -1,11 +1,6 @@
 ---
 name: plot-network
-description: >-
-  关系网络、流向迁移与多集合交集科研绘图 skill（纯 Python Matplotlib + NumPy + NetworkX 离线可跑，零小众包依赖）。
-  共享 viz-shared 统一配色与渐变引擎（默认 A 撞色鲜明，次选 B 杂志陶青，备选 C NPG / D Lancet / E Okabe-Ito / F 撞色沉稳；排序渐变统一用 4 套锁定渐变）。
-  内置 5 套高频关系与结构模板：多级桑基图/冲击图（Sankey / Alluvial）、关系和弦图（Chord Diagram）、UpSet 集合交集图（科学替代 3–8 组韦恩图）、共现/关联社区网络图（NetworkX 社区聚类 + 中心性）、层级嵌套矩形树图（Squarified Treemap）。
-  Use when 用户需要绘制多对多数据流向的桑基图/冲击图（如地区→渠道→品类、能源/贸易/人群转移）、和弦图、UpSet 交集图（或多组韦恩替代图）、共现网络/关系网络/社区图、或层级占比矩形树图。
-  Do NOT use for 常规杂志风统计单图（用 plot-editorial）、经典单变量/回归诊断/生存分析/多面板拼版（用 plot-sci）、机器学习 ROC/SHAP/泰勒图（用 plot-ml）、多元降维/Mantel/三元图/SEM（用 plot-multivar）、样本清洗流失筛选/分层管道/因果DAG/步骤卡片/算法伪代码框（用 plot-diagram）或解析数学难题（用 plot-wolfram）。
+description: 关系网络、多对多流向与集合交集科研绘图（5 套离线模板）：覆盖多级桑基/冲击图（Sankey/Alluvial）、和弦图（Chord）、UpSet 集合交集（替代 3–8 组韦恩图）、NetworkX 社区网络与层级矩形树图（Treemap）。Use when 绘制数据流向、关系网络、多集合交集或层级占比。Do NOT use for 常规统计图（plot-editorial）、样本清洗流失/分层管道/因果 DAG（plot-diagram）、多元降维/Mantel（plot-multivar）或 ML 评估（plot-ml）。
 ---
 
 # Network, Flow & Set Viz Skill（关系网络、流向迁移与集合交集）

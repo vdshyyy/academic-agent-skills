@@ -1,12 +1,6 @@
 ---
 name: office-ppt-tpl
-description: >-
-  对用户自带的精美 .pptx 模板（或结合配套 21 套版式参考索引）生成成品演示文稿：只替换文字、不动原设计的排版/配色/字号，
-  带出框检测与同级标题字号一致校验。适用于需要**现成精美版式**的场合——工作汇报、年终总结、述职竞聘、
-  开题答辩、商务提案、教学课件、数据可视化。
-  Use when the user brings their own .pptx template (or obtains a ready-made template) and wants
-  text replaced without breaking the layout.
-  **不用于**需要完全自由拼版的场合（例如"每段代码配一张结果图"的技术答辩）——那种用 `office-ppt-free`。
+description: 对用户自有 .pptx 模板（或本地配套版式库）无损套版生成演示文稿：只换文字不动原版式，带字数容量/出框检测与逐页渲染校核。Use when 用户自带 .pptx 模板或需要现成版式做工作汇报、开题、答辩、总结。Do NOT use for 代码+结果图完全自由拼版（用 office-ppt-free）。
 ---
 
 # office-ppt-tpl

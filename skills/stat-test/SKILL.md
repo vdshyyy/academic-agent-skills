@@ -1,6 +1,6 @@
 ---
 name: stat-test
-description: 科研与统计实证分析全流程技能：研究设计导向的检验选型、前提假设诊断（正态/方差齐性/异方差 BP/自相关 DW/共线 VIF）、参数/非参/Welch/稳健标准误(HC3)推断、必报效应量与 95% 置信区间、先验与敏感性功效分析、以及规范中英文论文统计汇报与三线表输出（基于开源 pingouin + scipy + statsmodels）。Invoke when 用户要做假设检验、两组/多组均值对比（t检验/Welch/Mann-Whitney/ANOVA/Kruskal-Wallis）、卡方检验、相关或回归诊断、计算效应量与统计功效、或需要规范的统计结果汇报。Do NOT use for 脏表体检与数据清洗预处理（先用 `stat-clean`）、科研诊断绘图（画图转用 `plot-sci`）或完整数模竞赛建模流程（用 `math-modeler`）。
+description: 科研统计推断全流程（stat_suite.py 7 大子命令：compare2/paired/anova/corr/crosstab/regress/power）：前提诊断、Welch/HC3/同时 CI、有符号效应量与 95% CI、退化边界保护、SHA-256 JSON 交接与规范论文汇报。Invoke when 做假设检验、两组/配对/多组对比、相关、卡方/Fisher、回归诊断或功效分析。Do NOT use for 脏表清洗（stat-clean）、诊断绘图（plot-sci）或数模全流程（math-modeler）。
 license: MIT (adapted from K-Dense-AI/scientific-agent-skills for Python 3.10+ & Chinese academic workflow)
 ---
 

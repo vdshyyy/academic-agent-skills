@@ -1,6 +1,6 @@
 ---
 name: office-word
-description: "通用中文 Word 文档（.docx）创建、学术排版与已有文档编辑（读取、修改、批注、修订、插图、三线表、原生 OMML 公式、GB/T 7714 参考文献 + 本机 Word COM 转 PDF 与逐页视觉质检）。Use when the user wants to create, read, edit, or manipulate Word documents (.docx), write course/lab reports, memos, letters, or general academic Word papers. Do NOT use for 数学建模竞赛完整论文成稿链路（含 Claim-Evidence 映射与 W1/W2 质检门禁，请转用 `math-writer`），also do NOT use for PDFs, spreadsheets, Google Docs, or general coding tasks."
+description: 中文学术 Word（.docx）创建、排版与无损编辑：原生可编辑 OMML 公式、三线表、GB/T 7714 文献、批注修订、OOXML XSD 校验与跨平台转 PDF 逐页目检。Use when 创建/编辑普通课程论文、实验报告、毕设或常规 .docx 文档。Do NOT use for 数模竞赛完整成稿链路（用 math-writer）、PDF 或电子表格。
 license: MIT
 ---
 

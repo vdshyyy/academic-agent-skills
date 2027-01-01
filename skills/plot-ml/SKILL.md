@@ -1,11 +1,6 @@
 ---
 name: plot-ml
-description: >-
-  机器学习模型评估与可解释性（XAI）科研绘图 skill（纯 Python Matplotlib + SciPy + Scikit-Learn 离线可跑，原生兼容 shap 数组）。
-  共享 viz-shared 统一配色引擎（默认 A 撞色鲜明，次选 B 杂志陶青，备选 C NPG / D Lancet / E Okabe-Ito / F 撞色沉稳）。
-  内置 10 套高频 ML 评估与解释模板：多模型 ROC+PR 双联曲线（含 95% CI）、归一化混淆矩阵+概率校准曲线（Brier/ECE）、真实-预测密度散点与残差分布、泰勒图（Taylor Diagram）、学习曲线与超参验证曲线、SHAP 全局归因（重要性条形 + Beeswarm 蜂群）、SHAP 依赖阈值与 1D PDP/ICE 偏依赖、消融实验与敏感性龙卷风图（Tornado）、2D PDP 双变量交互等高线、SHAP 特征交互作用矩阵双联。
-  Use when 用户需要绘制分类/回归模型对比、ROC/PR 曲线、混淆矩阵、校准曲线、泰勒图、学习/验证曲线、SHAP 蜂群/依赖/交互矩阵、1D/2D PDP 与 ICE 偏依赖、消融实验或敏感性龙卷风图。
-  Do NOT use for 常规杂志风统计单图（用 plot-editorial）、经典统计学检验与拼版（回归诊断/Bland-Altman/KM 生存/火山图用 plot-sci）、多元降维与 Mantel/三元图（用 plot-multivar）、桑基/和弦/UpSet 网络（用 plot-network）、流程框架/因果DAG/伪代码框（用 plot-diagram）或解析数学图（用 plot-wolfram）。
+description: 机器学习评估与可解释性（XAI）科研绘图（10 套离线模板 + plot_cli.py）：覆盖 ROC+PR、混淆矩阵+校准、真实-预测密度残差、泰勒图、学习/验证曲线、SHAP 蜂群与交互矩阵、1D/2D PDP/ICE、消融与龙卷风敏感性图。Use when 绘制分类/回归评估或 XAI 解释图。Do NOT use for 常规统计图（plot-editorial）、统计诊断（plot-sci）、降维/SEM（plot-multivar）、网络/桑基（plot-network）或流程/DAG/伪代码（plot-diagram）。
 ---
 
 # ML Eval & XAI Viz Skill（机器学习评估与可解释性绘图）
