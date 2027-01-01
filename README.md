@@ -197,7 +197,11 @@ cd skills/office-word && npm install && cd ../..
 
 # 4) 一键体检全部环境与渲染引擎（零外部依赖）
 python doctor.py
+
+# 5) 10 秒跑通端到端可复现 Demo（串联 stat-clean -> stat-test -> plot-editorial T5 -> audit_paper.py）
+python examples/quick_demo/run_demo.py
 ```
+- **开箱可复现验证**（[`examples/quick_demo/`](examples/quick_demo/README.md)）：固定种子 `seed=42` 的轻量闭环实验，同时已接入 GitHub Actions CI 每次自动真机验证。
 - **HTML/SVG 高清渲染**（`plot-diagram`）：自动调用本机已安装的 Chrome 或 Microsoft Edge 无头模式，无需额外安装浏览器驱动。
 - **Word / PPT 跨平台转 PDF 与视觉目检**（`office-word` / `office-ppt-*`）：Windows 装有 Microsoft Office 时优先走原生 COM 引擎（100% 忠实于 Office 分页与 OMML 渲染）；macOS / Linux 或未装 Office 时自动降级至 LibreOffice (`soffice --headless`) + `pymupdf`。
 

@@ -97,14 +97,20 @@ jobs:
               raise SystemExit(1)
           PY
 
-      - name: Install lightweight test dependencies
+      - name: Install CJK font & lightweight test dependencies
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-wqy-zenhei
           python -m pip install --upgrade pip
-          pip install numpy pandas scipy pingouin
+          pip install numpy pandas scipy statsmodels pingouin matplotlib pillow
 
       - name: Run core behavioral unit tests
         run: |
           python -m unittest discover -s tests -v
+
+      - name: Run 10-second end-to-end reproducible demo
+        run: |
+          python examples/quick_demo/run_demo.py
 
       - name: Run doctor.py JSON schema smoke check
         run: |

@@ -5,3 +5,4 @@ __pycache__/
 Thumbs.db
 .venv/
 *.log
+examples/quick_demo/out/
