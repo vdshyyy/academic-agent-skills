@@ -58,8 +58,8 @@
       "modules": [
         {
           "name": "守恒 FVM 与调和平均",
-          "tag": "tanh 加密 N=200",
-          "detail": "首格 14.8 \\mu m，破 Bi_m \\approx 8000 刚性"
+          "tag": "tanh 近壁加密网格",
+          "detail": "正式 N=200 / 合成 N=100，破 Bi_m \\approx 8000 刚性"
         },
         {
           "name": "Robin 闭合与保正积分",

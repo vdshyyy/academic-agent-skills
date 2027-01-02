@@ -1044,5 +1044,88 @@ class TestStatSkills(unittest.TestCase):
             self.assertTrue(jts["diff1_ljung_box"]["is_white_noise_05"])
 
 
+    def test_v401_unit_leverage_hc3_guard_zero_cell_or_and_ts_dropna_gap(self):
+        """v4.0.1: regress unit-leverage HC3 block, 2x2 zero-cell Haldane OR clarity, and ts-diag post-dropna gap warning."""
+        import numpy as np
+        import pandas as pd
+
+        ss_cli = str(REPO_ROOT / "skills/stat-test/scripts/stat_suite.py")
+        plot_cli = str(REPO_ROOT / "skills/viz-shared/plot_cli.py")
+        rng = np.random.default_rng(401)
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            # 1) Unit leverage (singleton category: 24, 25, 1) -> OLS reported, HC3 blocked (None), inferable=False regardless of row order
+            x = rng.normal(0, 1, 50)
+            cat = ["A"] * 24 + ["B"] * 25 + ["Rare"]
+            y = 1.0 + 2.0 * x + np.where(np.array(cat) == "B", 1.5, 0.0) + rng.normal(0, 0.4, 50)
+            df_u1 = pd.DataFrame({"y": y, "x": x, "cat": cat})
+            df_u2 = df_u1.sample(frac=1.0, random_state=99).reset_index(drop=True)
+            for tag, dfu in (("orig", df_u1), ("perm", df_u2)):
+                p_u = td / f"u_{tag}.csv"
+                j_u = td / f"u_{tag}.json"
+                dfu.to_csv(p_u, index=False)
+                r = subprocess.run(
+                    [sys.executable, ss_cli, "regress", str(p_u), "--y", "y", "--x", "x,cat", "--json-out", str(j_u)],
+                    capture_output=True, text=True, encoding="utf-8",
+                )
+                self.assertEqual(r.returncode, 0, r.stderr)
+                ju = json.loads(j_u.read_text(encoding="utf-8"))
+                self.assertTrue(ju["ols_inferable"])
+                self.assertFalse(ju["hc3_inferable"])
+                self.assertFalse(ju["inferable"])
+                self.assertTrue(ju["unit_leverage_detected"])
+                self.assertGreaterEqual(ju["max_leverage"], 1.0 - 1e-10)
+                for c in ju["coefficients"]:
+                    self.assertIsNone(c["hc3_se"])
+                    self.assertIsNone(c["hc3_p"])
+                    self.assertIsNone(c["hc3_ci95"])
+            # forest plot refuses HC3-blocked regress JSON cleanly
+            r_f = subprocess.run(
+                [sys.executable, plot_cli, "forest", "--regress-json", str(td / "u_orig.json"), "--out", str(td / "f_u")],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertNotEqual(r_f.returncode, 0)
+            self.assertNotIn("Traceback", r_f.stderr)
+
+            # 2) 2x2 zero-cell crosstab [[0, 6], [4, 2]] clearly distinguishes raw OR=0 vs Haldane (+0.5) OR & Woolf CI
+            p_ct = td / "ct_zero.csv"
+            rows_ct = [{"r": "R0", "c": "C1"}] * 6 + [{"r": "R1", "c": "C0"}] * 4 + [{"r": "R1", "c": "C1"}] * 2
+            pd.DataFrame(rows_ct).to_csv(p_ct, index=False)
+            j_ct = td / "ct_zero.json"
+            r_ct = subprocess.run(
+                [sys.executable, ss_cli, "crosstab", str(p_ct), "--row", "r", "--col", "c", "--json-out", str(j_ct)],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(r_ct.returncode, 0, r_ct.stderr)
+            jct = json.loads(j_ct.read_text(encoding="utf-8"))
+            f2 = jct["fisher_2x2"]
+            self.assertTrue(f2["zero_cell"])
+            self.assertTrue(f2["haldane_correction"])
+            self.assertEqual(f2["ci_method"], "woolf_haldane_0.5")
+            self.assertEqual(f2["odds_ratio_exact"], 0.0)
+            self.assertGreater(f2["odds_ratio_woolf"], 0.0)
+            self.assertLess(f2["or_ci95"][0], f2["odds_ratio_woolf"])
+            self.assertGreater(f2["or_ci95"][1], f2["odds_ratio_woolf"])
+            self.assertIn("原始 OR", r_ct.stdout)
+            self.assertIn("Haldane (+0.5) 校正 OR", r_ct.stdout)
+
+            # 3) ts-diag with regular daily dates but NaN value in middle warns about post-dropna time gap & uses accurate band wording
+            n_ts = 80
+            vals_ts = rng.normal(0.0, 1.0, n_ts).tolist()
+            vals_ts[30] = np.nan
+            p_ts = td / "ts_na.csv"
+            j_ts = td / "ts_na.json"
+            pd.DataFrame({"dt": pd.date_range("2025-01-01", periods=n_ts, freq="D"), "y": vals_ts}).to_csv(p_ts, index=False)
+            r_ts = subprocess.run(
+                [sys.executable, ss_cli, "ts-diag", str(p_ts), "--value", "y", "--time", "dt", "--json-out", str(j_ts)],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(r_ts.returncode, 0, r_ts.stderr)
+            jts = json.loads(j_ts.read_text(encoding="utf-8"))
+            self.assertTrue(any("缺失" in w or "不等间隔" in w for w in jts["warnings"]), jts["warnings"])
+            self.assertIn("白噪声大样本 95% 参考带", r_ts.stdout)
+            self.assertNotIn("Bartlett 95%", r_ts.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

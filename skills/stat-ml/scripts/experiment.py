@@ -98,7 +98,8 @@ def linear_shap(model, train, test, binary, out):
 
 
 def run(a):
-    df = table(a.input)
+    str_cols = [a.key] if (a.split == "group" and a.key) else None
+    df = table(a.input, str_cols=str_cols)
     features = columns(a.x)
     binary = a.task == "binary"
     split = a.split or ("stratified" if binary else "random")
@@ -120,12 +121,30 @@ def run(a):
     explicit = columns(a.categorical) if a.categorical else []
     if set(explicit) - set(features):
         raise ValueError("--categorical 只能指定 --x 中的列")
-    cat = [c for c in features if c in explicit or not pd.api.types.is_numeric_dtype(x[c])]
-    num = [c for c in features if c not in cat]
+    # Infer column types STRICTLY on development rows so held-out test cells never leak into feature typing
+    cat, num = [], []
+    for c in features:
+        if c in explicit:
+            cat.append(c)
+            continue
+        dev_s = x.iloc[dev][c]
+        dev_nn = dev_s.dropna()
+        if pd.api.types.is_bool_dtype(dev_s):
+            cat.append(c)
+        elif pd.api.types.is_numeric_dtype(dev_s):
+            num.append(c)
+        elif len(dev_nn) > 0 and pd.to_numeric(dev_nn, errors="coerce").notna().all():
+            num.append(c)
+        else:
+            cat.append(c)
     for c in cat:
         x[c] = x[c].map(lambda v: str(v).strip() if pd.notna(v) and str(v).strip() else np.nan).astype(object)
-    if np.isinf(x[num].to_numpy(dtype=float)).any():
-        raise ValueError("数值特征含无穷大")
+    for c in num:
+        x[c] = pd.to_numeric(x[c], errors="coerce").astype(float)
+    if num and np.isinf(x.iloc[dev][num].to_numpy(dtype=float)).any():
+        raise ValueError("开发集数值特征含无穷大")
+    if num and np.isinf(x.iloc[test][num].to_numpy(dtype=float)).any():
+        raise ValueError("留出集数值特征含无穷大")
     for train, _ in folds:
         if x.iloc[train].isna().all().any():
             raise ValueError("某一训练折有整列缺失的特征")

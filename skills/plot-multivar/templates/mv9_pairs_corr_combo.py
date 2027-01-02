@@ -49,9 +49,22 @@ def build_figure(out_stem: Path) -> dict:
     X = np.vstack(frames)
     g_arr = np.array(g_arr)
 
-    fig, axes = plt.subplots(k, k, figsize=vc.journal_figsize("nature", "double", height_ratio=0.88, scale=1.15))
-    fig.subplots_adjust(wspace=0.08, hspace=0.08, top=0.91)
+    fig, axes = plt.subplots(k, k, figsize=vc.journal_figsize("nature", "double", height_ratio=0.90, scale=1.15))
+    fig.subplots_adjust(wspace=0.08, hspace=0.08, top=0.91, bottom=0.11)
     norm = mcolors.TwoSlopeNorm(vmin=-1.0, vcenter=0.0, vmax=1.0)
+
+    # Precompute upper-triangle Pearson correlations and apply BH-FDR across unique pairs
+    upper_pairs = [(i, j) for i in range(k) for j in range(i + 1, k)]
+    raw_rp = {pair: stats.pearsonr(X[:, pair[1]], X[:, pair[0]]) for pair in upper_pairs}
+    m_tests = len(upper_pairs)
+    order_p = sorted(upper_pairs, key=lambda pr: float(raw_rp[pr][1]))
+    p_adj_map: dict[tuple[int, int], float] = {}
+    running_min = 1.0
+    for rank_idx in range(m_tests - 1, -1, -1):
+        pr = order_p[rank_idx]
+        p_raw = float(raw_rp[pr][1])
+        running_min = min(running_min, min(1.0, p_raw * m_tests / (rank_idx + 1)))
+        p_adj_map[pr] = running_min
 
     for i in range(k):
         for j in range(k):
@@ -85,8 +98,9 @@ def build_figure(out_stem: Path) -> dict:
                 xline = np.linspace(xj.min(), xj.max(), 40)
                 ax.plot(xline, slope * xline + intercept, color=tok["ink_primary"], lw=1.1, ls="-", alpha=0.82, zorder=4)
             else:
-                # Upper triangle: seamless correlation heatmap tile + adaptive r & stars
-                r, p = stats.pearsonr(X[:, j], X[:, i])
+                # Upper triangle: seamless correlation heatmap tile + BH-FDR adjusted stars
+                r = float(raw_rp[(i, j)][0])
+                p_adj = p_adj_map[(i, j)]
                 rgba = div_cmap(norm(r))
                 ax.set_facecolor(rgba)
                 for sp in ax.spines.values():
@@ -96,7 +110,7 @@ def build_figure(out_stem: Path) -> dict:
                 ax.set_xticks([]); ax.set_yticks([])
                 lum = 0.299 * rgba[0] + 0.587 * rgba[1] + 0.114 * rgba[2]
                 fg = "#FFFFFF" if lum < 0.56 else tok["ink_primary"]
-                stars = "***" if p < 0.001 else ("**" if p < 0.01 else ("*" if p < 0.05 else ""))
+                stars = "***" if p_adj < 0.001 else ("**" if p_adj < 0.01 else ("*" if p_adj < 0.05 else ""))
                 ax.text(0.5, 0.56, f"{r:+.2f}", transform=ax.transAxes, ha="center", va="center",
                         fontsize=9.6, fontweight="bold", fontfamily="monospace", color=fg)
                 if stars:
@@ -117,9 +131,14 @@ def build_figure(out_stem: Path) -> dict:
             else:
                 ax.tick_params(axis="y", labelleft=False, length=0)
 
-    # Top centered legend
+    # Top centered legend + BH-FDR footnote
     handles = [plt.Line2D([0], [0], marker="o", color="none", markerfacecolor=C[gi], markersize=6.5, label=g) for gi, g in enumerate(groups)]
     fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 0.985), ncol=3, frameon=False, fontsize=8.4)
+    fig.text(
+        0.5, 0.016,
+        f"注：上三角为 Pearson r；显著性星号经 BH-FDR 多重检验校正（m = {m_tests} 组独立配对，* q<0.05, ** q<0.01, *** q<0.001）",
+        ha="center", va="bottom", fontsize=7.6, color=tok["ink_secondary"],
+    )
 
     report = vc.save_pub_fig(fig, out_stem, formats=("png", "pdf"), dpi=300, ctx=ctx)
     plt.close(fig)

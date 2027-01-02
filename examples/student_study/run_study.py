@@ -12,12 +12,12 @@ ROOT = Path(__file__).resolve().parents[2]
 SKILLS = ROOT / "skills"
 
 
-def sample(seed, n=360):
+def sample(seed, n=360, id_offset=0):
     rng = np.random.default_rng(seed)
     x, noise, sleep = rng.normal(size=(3, n))
     m = .52*x + .85*noise
     z = .28*x + .49*m + .25*sleep + rng.normal(size=n)
-    df = pd.DataFrame({"id": np.arange(n), "campus": np.arange(n)%24, "sleep": sleep,
+    df = pd.DataFrame({"id": [f"S{id_offset + i:04d}" for i in range(n)], "campus": np.arange(n)%24, "sleep": sleep,
                        "duration": rng.integers(40, 360, n), "group": rng.choice(["A","B","C"], size=n),
                        "score": z, "event": (z > .65).astype(int)})
     for prefix, latent in (("X", x), ("M", m)):
@@ -35,9 +35,9 @@ def main():
     a = ap.parse_args()
     d = a.out.resolve()
     d.mkdir(parents=True, exist_ok=False)
-    train = sample(a.seed)
+    train = sample(a.seed, id_offset=0)
     train.to_csv(d/"study.csv", index=False)
-    sample(a.seed+1).to_csv(d/"independent.csv", index=False)
+    sample(a.seed+1, id_offset=1000).to_csv(d/"independent.csv", index=False)
     spec = {"range":[1,5], "scales":{"support":["X1","X2","X3","X4"],"engagement":["M1","M2","M3","M4"]},
             "reverse":["X4"],"id":"id","duration":"duration","min_seconds":60}
     (d/"scale.json").write_text(json.dumps(spec),encoding="utf-8")

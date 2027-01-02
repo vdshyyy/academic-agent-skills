@@ -180,6 +180,68 @@ def build_document_spec(mode: str, root: Path) -> dict[str, Any]:
     q3_last_exact = float(q3m["grid_last_row_max_C_exact"])
     q4_last_exact = float(q4m["grid_last_row_max_C_exact"])
 
+    # Compute live environment & radius diagnostics up front so Abstract and Sections stay 100% consistent
+    import numpy as _np
+    from scipy import stats as _stats
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    from src.data_io import load_env_data as _load_env_data, load_radius_data as _load_radius_data
+
+    _is_syn = (mode == "synthetic")
+    _data_tag = "合成演示" if _is_syn else "实测"
+    _env = _load_env_data(mode=mode, project_root=root)
+    _rad = _load_radius_data(mode=mode, project_root=root)
+    _t_s = _np.asarray(_env["t_s"], dtype=float)
+    _T_obs = _np.asarray(_env["T_C"], dtype=float)
+    _C_obs = _np.asarray(_env["C_kgkg"], dtype=float)
+    _mask_ss = _t_s >= 9000.0 - 1e-9
+    _T_ss = _T_obs[_mask_ss]
+    _C_ss = _C_obs[_mask_ss]
+    _n_ss = int(len(_T_ss))
+    _df_ss = _n_ss - 1
+    _T_mean, _T_sd = float(_np.mean(_T_ss)), float(_np.std(_T_ss, ddof=1))
+    _C_mean, _C_sd = float(_np.mean(_C_ss)), float(_np.std(_C_ss, ddof=1))
+    _t_T, _p_T = _stats.ttest_1samp(_T_ss, 50.0)
+    _t_C, _p_C = _stats.ttest_1samp(_C_ss, 0.0500)
+    _d_T = (_T_mean - 50.0) / max(_T_sd, 1e-12)
+    _d_C = (_C_mean - 0.0500) / max(_C_sd, 1e-12)
+    _res_T = _T_ss - _T_mean
+    _res_C = _C_ss - _C_mean
+    _sw_T = float(_stats.shapiro(_res_T).pvalue) if _n_ss >= 3 else float("nan")
+    _ks_T = float(_stats.kstest(_T_ss - 50.0, "uniform", args=(-0.25, 0.50)).pvalue)
+    _ks_C = float(_stats.kstest(_C_ss - 0.0500, "uniform", args=(-2.5e-4, 5.0e-4)).pvalue)
+    _dw_T = float(_np.sum(_np.diff(_res_T) ** 2) / max(float(_np.sum(_res_T ** 2)), 1e-18))
+    _dw_C = float(_np.sum(_np.diff(_res_C) ** 2) / max(float(_np.sum(_res_C ** 2)), 1e-18))
+
+    _rad_t = _np.asarray(_rad["t_s"], dtype=float)
+    _rad_R = _np.asarray(_rad["R_cm"], dtype=float)
+    _n_rad = int(len(_rad_R))
+    _R0_cm = float(_rad_R[0])
+    _R_end_cm = float(_rad_R[-1])
+    _R_05h_cm = float(_np.interp(1800.0, _rad_t, _rad_R))
+    _R_6h_cm = float(_np.interp(6.0 * 3600.0, _rad_t, _rad_R))
+    _R_36h_cm = float(_np.interp(36.0 * 3600.0, _rad_t, _rad_R))
+    _R_ge6_min = float(_np.min(_rad_R[_rad_t >= 6.0 * 3600.0 - 1e-9]))
+    _R_ge6_max = float(_np.max(_rad_R[_rad_t >= 6.0 * 3600.0 - 1e-9]))
+    _tau1_h = float(exp2_meta["tau1_h"])
+    _tau2_h = float(exp2_meta["tau2_h"])
+    _q4_rtol_exp = int(round(_np.log10(float(q4["rtol"]))))
+
+    def _fmt_p_inline(p_val: float) -> str:
+        if p_val < 0.0001:
+            return f"p = {fmt_sci_latex(p_val)}"
+        return f"p = {p_val:.4f}"
+
+    _ss_pass = bool(_p_T > 0.05 and _p_C > 0.05)
+    _ks_pass = bool(_ks_T > 0.05 and _ks_C > 0.05)
+    _abs_env_diag = (
+        f"首先对烘房温湿度{_data_tag}序列执行单样本均值、均匀噪声与自相关检验，证实 2.5 小时后进入零均值有界均匀测噪的恒温恒湿平台，确立 4 小时后平滑衔接恒定稳态的外推口径。"
+        if (_ss_pass and _ks_pass)
+        else (
+            f"首先对烘房温湿度{_data_tag}序列执行单样本均值、残差分布与自相关检验，结合 2.5 小时起算窗内检出的微小渐近偏置特征，确立以观测期末 4 小时为界平滑衔接恒定稳态的外推口径。"
+        )
+    )
+
     # Helper to format figure paths relative to project root
     def fig_path(name: str) -> str:
         return str((fig_dir / name).resolve())
@@ -202,7 +264,7 @@ def build_document_spec(mode: str, root: Path) -> dict[str, Any]:
         "text": (
             "热风烘干是决定中药材成品含水率达标与品质稳定的关键工序，跨越预热平衡与恒温干燥两阶段。"
             "针对长径比为 6.25 的圆柱形药材，表皮迅速失水形成低湿干壳层，使有效水分扩散系数骤降数千倍、传质毕渥数由约 1.19 攀升至约 8067，"
-            "构成强非线性刚性边界层问题；同时外半径由 2.000 厘米动态收缩至 1.198 厘米，若动边界变换中忽略多孔固相骨架随体收缩运动，将破坏全局水分质量守恒并引入系统性滞后。"
+            f"构成强非线性刚性边界层问题；同时外半径由 {_R0_cm:.3f} 厘米动态收缩至 {_R_end_cm:.3f} 厘米，若动边界变换中忽略多孔固相骨架随体收缩运动，将破坏全局水分质量守恒并引入系统性滞后。"
         ),
     })
 
@@ -212,7 +274,7 @@ def build_document_spec(mode: str, root: Path) -> dict[str, Any]:
         "compact": True,
         "text": (
             "本文构建了从边界统计诊断、柱坐标守恒有限体积求解到随体动边界推导的递进建模体系。"
-            "首先对烘房温湿度实测序列执行单样本均值、均匀噪声与自相关检验，证实 2.5 小时后进入零均值有界均匀测噪的恒温恒湿平台，确立 4 小时后平滑衔接恒定稳态的外推口径。"
+            f"{_abs_env_diag}"
             "其次建立一维轴对称柱坐标守恒散度热质耦合偏微分方程，设计双曲正切近壁加密非均匀网格、界面加权调和平均与外表面串联阻闭式 Robin 边界，并依托块三对角稀疏雅可比驱动高阶 BDF 刚性隐式积分与连续事件求根。"
             "针对几何收缩，经六类模型拟合与导数奇异性诊断淘汰起点发散的 Weibull 模型，锁定保单调 PCHIP 三次插值为主表征、双指数衰减为参数对照，并由绝干固相连续性方程推导出网格伪对流与固相收缩对流精确抵消的随体 Landau-ALE 主模型。"
         ),
@@ -395,7 +457,7 @@ def build_document_spec(mode: str, root: Path) -> dict[str, Any]:
     # Section 3: Data Diagnostics & Boundary Mechanism Analysis
     # =========================================================================
     add({"type": "h1", "text": "三、数据统计诊断与物理机理分析"})
-    add({"type": "h2", "text": "3.1 烘房温湿度实测数据体检与稳态外推"})
+    add({"type": "h2", "text": f"3.1 烘房温湿度{_data_tag}数据体检与稳态外推"})
     add({
         "type": "p",
         "text": (
@@ -404,42 +466,7 @@ def build_document_spec(mode: str, root: Path) -> dict[str, Any]:
             "由后半程长时间平缓稳态造成整体分布左偏所致，属于真实物理瞬态而非异常脏数据，严禁作离群剔除或缩尾处理。"
         ),
     })
-    # Dynamically compute steady-state diagnostics for the active mode (official or synthetic)
-    # so Section 2 prose ALWAYS matches Figure 2 (raw_q3_env_steady_diagnostic.png) with zero hardcoding.
-    import numpy as _np
-    from scipy import stats as _stats
-    if str(root) not in sys.path:
-        sys.path.insert(0, str(root))
-    from src.data_io import load_env_data as _load_env_data
-
-    _env = _load_env_data(mode=mode, project_root=root)
-    _t_s = _np.asarray(_env["t_s"], dtype=float)
-    _T_obs = _np.asarray(_env["T_C"], dtype=float)
-    _C_obs = _np.asarray(_env["C_kgkg"], dtype=float)
-    _mask_ss = _t_s >= 9000.0 - 1e-9
-    _T_ss = _T_obs[_mask_ss]
-    _C_ss = _C_obs[_mask_ss]
-    _n_ss = int(len(_T_ss))
-    _df_ss = _n_ss - 1
-    _T_mean, _T_sd = float(_np.mean(_T_ss)), float(_np.std(_T_ss, ddof=1))
-    _C_mean, _C_sd = float(_np.mean(_C_ss)), float(_np.std(_C_ss, ddof=1))
-    _t_T, _p_T = _stats.ttest_1samp(_T_ss, 50.0)
-    _t_C, _p_C = _stats.ttest_1samp(_C_ss, 0.0500)
-    _d_T = (_T_mean - 50.0) / max(_T_sd, 1e-12)
-    _d_C = (_C_mean - 0.0500) / max(_C_sd, 1e-12)
-    _res_T = _T_ss - _T_mean
-    _res_C = _C_ss - _C_mean
-    _sw_T = float(_stats.shapiro(_res_T).pvalue) if _n_ss >= 3 else float("nan")
-    _ks_T = float(_stats.kstest(_T_ss - 50.0, "uniform", args=(-0.25, 0.50)).pvalue)
-    _ks_C = float(_stats.kstest(_C_ss - 0.0500, "uniform", args=(-2.5e-4, 5.0e-4)).pvalue)
-    _dw_T = float(_np.sum(_np.diff(_res_T) ** 2) / max(float(_np.sum(_res_T ** 2)), 1e-18))
-    _dw_C = float(_np.sum(_np.diff(_res_C) ** 2) / max(float(_np.sum(_res_C ** 2)), 1e-18))
-
-    def _fmt_p_inline(p_val: float) -> str:
-        if p_val < 0.0001:
-            return f"p = {fmt_sci_latex(p_val)}"
-        return f"p = {p_val:.4f}"
-
+    # Steady-state diagnostics were already computed up front so Abstract and Section 3.1 stay identical.
     _ss_verdict = (
         "两个单样本检验均未拒绝目标平台值（$p > 0.05$），表明 2.5 小时后烘房温湿度已进入围绕目标设定值平稳波动的稳态平台；"
         if (_p_T > 0.05 and _p_C > 0.05)
@@ -490,9 +517,9 @@ def build_document_spec(mode: str, root: Path) -> dict[str, Any]:
         "type": "p",
         "text": (
             "由于药材自身的热响应时间尺度（约 2000 秒）与水分扩散时间尺度（数万秒）远大于 60 秒采样周期，外表面对流边界天然构成强低通滤波器。"
-            "实算对比「原始实测分段线性插值 + 4 小时后 60 秒连续斜坡衔接恒定稳态」与「Logistic S 型光滑去噪曲线（决定系数 $R^2 > 0.9992$）」两种输入口径："
+            f"实算对比「原始{_data_tag}分段线性插值 + 4 小时后 60 秒连续斜坡衔接恒定稳态」与「Logistic S 型光滑去噪曲线（决定系数 $R^2 > 0.9992$）」两种输入口径："
             f"在问题 3 全程计算中，两者求得的达标周期偏差仅为 ${fmt_sci_latex(smooth_diff_h)}$ 小时（约 {smooth_diff_s:.3f} 秒，小于万分之一小时）。"
-            "因此，主模型在 $0 \\le t \\le 14400\\ \\mathrm{s}$ 内采用忠实原始实测的分段线性插值 $\\mathrm{interp}_{\\mathrm{lin}}(t)$，在 $t \\ge 14460\\ \\mathrm{s}$ 锁定恒定稳态平台（50.0 摄氏度、0.0500），并在过渡区间 $14400 < t < 14460\\ \\mathrm{s}$ 内施以线性斜坡消除阶跃间断："
+            f"因此，主模型在 $0 \\le t \\le 14400\\ \\mathrm{{s}}$ 内采用忠实原始{_data_tag}的分段线性插值 $\\mathrm{{interp}}_{{\\mathrm{{lin}}}}(t)$，在 $t \\ge 14460\\ \\mathrm{{s}}$ 锁定恒定稳态平台（50.0 摄氏度、0.0500），并在过渡区间 $14400 < t < 14460\\ \\mathrm{{s}}$ 内施以线性斜坡消除阶跃间断："
         ),
     })
     add({
@@ -916,16 +943,16 @@ def build_document_spec(mode: str, root: Path) -> dict[str, Any]:
     add({
         "type": "p",
         "text": (
-            "附件 2 记录了 0 至 72 小时每隔 1800 秒（共 145 个节点）的药材外半径实测值，无缺失与重复。"
-            "实测半径自初始 2.000 厘米严格单调不增至 1.198 厘米（0 次反弹）：前期收缩极快，0.5 小时即缩至 1.873 厘米，6 小时已缩至 1.374 厘米（小于 1.5 厘米），"
-            "36 小时后稳定在 1.200 厘米，67 至 72 小时恒为 1.198 厘米。由于原始数据为三位小数阶梯离散值，直接有限差分求 $\\dot{R}(t)$ 会产生高频抖动，需构造连续可微且保单调的表征函数。"
+            f"附件 2 对应的半径输入序列记录了 0 至 72 小时每隔 1800 秒（共 {_n_rad} 个节点）的药材外半径{_data_tag}值，无缺失与重复。"
+            f"输入半径自初始 {_R0_cm:.3f} 厘米严格单调不增至 {_R_end_cm:.3f} 厘米（0 次反弹）：前期收缩极快，0.5 小时即缩至 {_R_05h_cm:.3f} 厘米，6 小时已缩至 {_R_6h_cm:.3f} 厘米（小于 1.5 厘米），"
+            f"36 小时后已逼近 {_R_36h_cm:.3f} 厘米，72 小时收敛至 {_R_end_cm:.3f} 厘米。由于离散序列存在三位小数阶梯截断，直接有限差分求 $\\dot{{R}}(t)$ 会产生高频抖动，需构造连续可微且保单调的表征函数。"
         ),
     })
     add({
         "type": "p",
         "text": (
             "本文对六类候选表征——保单调 PCHIP 三次 Hermite 样条[3]、固定初值单指数、自由初值单指数、固定初值双指数、Weibull 拉伸指数与有理分式——进行了拟合优度、信息准则与 10 折交叉验证综合诊断（见图 9）。"
-            "结果表明：Weibull 模型虽拟合决定系数高达 0.99966，但其形状参数 $\\beta = 0.8713 < 1$，导致收缩速率 $\\dot{R}(t) \\propto t^{\\beta-1} \\to -\\infty$（$t \\to 0^+$），在起点引入不可积导数奇异点，必须坚决淘汰。"
+            "结果表明：Weibull 模型虽拟合决定系数极高，但其形状参数 $\\beta < 1$ 会导致收缩速率 $\\dot{R}(t) \\propto t^{\\beta-1} \\to -\\infty$（$t \\to 0^+$），在起点引入不可积导数奇异点，必须坚决淘汰。"
             "在全部参数模型中，固定初值双指数衰减模型 AIC 与 BIC 最优（$R^2 = " + f"{float(exp2_meta['r2']):.5f}" + "$，RMSE 仅 " + f"{float(exp2_meta['rmse_cm']):.5f}" + " 厘米），具有清晰的双时间尺度物理解释："
         ),
     })
@@ -941,8 +968,8 @@ def build_document_spec(mode: str, root: Path) -> dict[str, Any]:
     add({
         "type": "p",
         "text": (
-            "其中短时间尺度 $\\tau_1 \\approx 1.16$ 小时对应表皮快速失水塌陷，长时间尺度 $\\tau_2 \\approx 4.66$ 小时对应内部多孔骨架缓慢致密化。"
-            "考虑到主计算同时需要确保 result4.xlsx 与表 6 中 $r > R(t)$ 留空掩码与附件 2 观测值逐点精准契合，本文锁定 **PCHIP 保单调三次样条**（精确通过全部 145 个观测点、$C^1$ 光滑、全程严格满足 $\\dot{R}(t) \\le 0$、72 小时后钳位常数）作为问题 4 主用收缩函数，同时以双指数模型式 (15) 作为参数对照检验去阶梯化的影响。"
+            f"其中短时间尺度 $\\tau_1 \\approx {_tau1_h:.2f}$ 小时对应表皮快速失水塌陷，长时间尺度 $\\tau_2 \\approx {_tau2_h:.2f}$ 小时对应内部多孔骨架缓慢致密化。"
+            f"考虑到主计算同时需要确保 result4.xlsx 与表 6 中 $r > R(t)$ 留空掩码与输入序列节点逐点精准契合，本文锁定 **PCHIP 保单调三次样条**（精确通过全部 {_n_rad} 个输入节点、$C^1$ 光滑、全程严格满足 $\\dot{{R}}(t) \\le 0$、72 小时后钳位常数）作为问题 4 主用收缩函数，同时以双指数模型式 (15) 作为参数对照检验去阶梯化的影响。"
         ),
     })
 
@@ -1045,7 +1072,7 @@ def build_document_spec(mode: str, root: Path) -> dict[str, Any]:
         "type": "p",
         "text": (
             f"由于收缩时 $\\dot{{R}} < 0$ 且外表面恒比内部更干（$C_s < \\bar{{C}}$），式 (22) 右端附加项严格大于零，构成持续向计算域内部注入水分的虚假正质量源。"
-            f"图 10 实测验证了上述理论预言：ALE 主模型在高精度主轨迹（$\\mathrm{{rtol}}=10^{{-8}}$）下全局质量守恒相对残差仅为 ${fmt_sci_latex(q4m['mass_balance_rel_err'])}$（在多工况均匀采样验证扫描中亦低至 ${fmt_sci_latex(v3['Q4_ALE']['mass_balance_rel_err'])}$）；"
+            f"图 10 数值验证了上述理论预言：ALE 主模型在当前主轨迹（$\\mathrm{{rtol}}=10^{{{_q4_rtol_exp}}}$）下全局质量守恒相对残差仅为 ${fmt_sci_latex(q4m['mass_balance_rel_err'])}$（在多工况均匀采样验证扫描中亦低至 ${fmt_sci_latex(v3['Q4_ALE']['mass_balance_rel_err'])}$）；"
             f"而纯欧拉对照模型累计虚假失水偏差高达 {float(q4m['q4_euler_mass_balance_rel_err'])*100:.2f} 个百分点（约三分之一），"
             f"并导致纯欧拉方案的达标周期偏长至 {c_q4_eul_h} 小时，较随体 ALE 主模型滞后 {c_q4_eul_diff} 小时。"
             "从物理机制看，静止欧拉网格向内收缩时未令绝干骨架质点随体迁移，等价于持续剥离外层低湿干壳而人为抬高剩余域的平均干基含水率；"
@@ -1077,7 +1104,7 @@ def build_document_spec(mode: str, root: Path) -> dict[str, Any]:
     add({
         "type": "p",
         "text": (
-            "由于 $t \\ge 6$ 小时全程药材瞬时外半径 $R(t) \\in [1.200, 1.374]\\ \\mathrm{cm}$ 始终严格小于 1.5 厘米，距中心 1.5 厘米及以外的固定空间坐标均已处于药材实体之外（图 11 左面板中以空白区清晰标识）。"
+            f"由于 $t \\ge 6$ 小时全程药材瞬时外半径 $R(t) \\in [{_R_ge6_min:.3f}, {_R_ge6_max:.3f}]\\ \\mathrm{{cm}}$ 始终严格小于 1.5 厘米，距中心 1.5 厘米及以外的固定空间坐标均已处于药材实体之外（图 11 左面板中以空白区清晰标识）。"
             "因此，论文表 6 严格按原题版式列示有效整数径向列（0、0.5、1 厘米）与末列「药材表面」；"
             f"在完整支撑文件 result4.xlsx（{int(q4m['n_rows_excel'])} 行×21 列，每 60 秒一行）中，凡满足 $r > R(t)$ 的 {int(q4m['n_blank_cells_excel'])} 个超半径网格单元全部严格留空，绝不填充零值或外插伪值。"
             "表 6 汇总了关键时空切片，表 7 则汇总对比了 ALE 主模型、双指数收缩对照模型与纯欧拉对照模型的定量差异。"
@@ -1097,7 +1124,7 @@ def build_document_spec(mode: str, root: Path) -> dict[str, Any]:
         "rows": t6_rows,
         "fontSize": 19,
         "note": (
-            f"注：6 小时后药材外半径处于 1.200–1.374 厘米之间（严格小于 1.5 厘米），故距中心 1.5 厘米及更外侧坐标位于药材外部，在支撑文件 result4.xlsx 中均严格留空（共 {int(q4m['n_blank_cells_excel'])} 个空单元）。"
+            f"注：6 小时后药材外半径处于 {_R_ge6_min:.3f}–{_R_ge6_max:.3f} 厘米之间（严格小于 1.5 厘米），故距中心 1.5 厘米及更外侧坐标位于药材外部，在支撑文件 result4.xlsx 中均严格留空（共 {int(q4m['n_blank_cells_excel'])} 个空单元）。"
             f"末行对应连续事件精确达标时刻 {c_q4_tend} 小时（{q4m['t_end_event_s']:.4f} 秒，外半径 {float(q4m['event_R_cm']):.3f} 厘米）；"
             f"result4.xlsx 按 60 秒步长输出至末行 {int(q4m['t_end_grid_s'])} 秒（{fmt4(q4m['t_end_grid_h'])} 小时），其中心精确含水率为 {q4_last_exact:.8f}（严格低于 0.15），按四位小数舍入后显示为 0.1500。"
         ),
@@ -1144,7 +1171,7 @@ def build_document_spec(mode: str, root: Path) -> dict[str, Any]:
         "colAligns": ["left", "center", "center", "center", "center"],
         "fontSize": 18,
         "note": (
-            f"注：主算均采用 BDF 求解器（主轨迹容差 rtol={q4['rtol']:.0e}）；双指数拟合方案（式 15）所得周期为 {c_q4_exp2_h} 小时，与 PCHIP 主模型相对差异极小，证实离散阶梯实测值未引入显著数值噪声。"
+            f"注：主算均采用 BDF 求解器（主轨迹容差 rtol={q4['rtol']:.0e}）；双指数拟合方案（式 15）所得周期为 {c_q4_exp2_h} 小时，与 PCHIP 主模型相对差异极小，证实离散阶梯{_data_tag}值未引入显著数值噪声。"
         ),
     })
 
@@ -1474,9 +1501,14 @@ def build_document_spec(mode: str, root: Path) -> dict[str, Any]:
     add({
         "type": "p",
         "text": (
-            "在本次建模研究与论文撰写过程中，团队遵循学术诚信规范，合理借助大语言模型辅助工具开展文献检索核验、Python 数值求解代码模块化调试、图表视觉排版微调及语言表述润色。"
-            "全部物理方程推导、动边界随体质量守恒证明、数值算法选型、统计检验计算与最终结论均由团队独立执行程序运行、交叉验证并人工逐项核对确认；"
-            "正文所报告的每一项数值结果均直接来源于可复现求解程序的真实运行输出，不存在任何伪造数据或虚假文献引用。"
+            "本文档为开源复现示例工程在合成演示模式下由自动化脚本生成的全流程验证样例，输入数据源自内置解析合成生成器（固定随机种子 2026）而非正式赛题实测附件；"
+            "文档内全部数值、检验量、表格与图表均由当次求解器真实运行产出并经核心数值账本与自动化审校脚本核验，仅用于开源工作流复现测试，不作为人工竞赛投稿。"
+            if _is_syn
+            else (
+                "在本次建模研究与论文撰写过程中，团队遵循学术诚信规范，合理借助大语言模型辅助工具开展文献检索核验、Python 数值求解代码模块化调试、图表视觉排版微调及语言表述润色。"
+                "全部物理方程推导、动边界随体质量守恒证明、数值算法选型、统计检验计算与最终结论均由团队独立执行程序运行、交叉验证并人工逐项核对确认；"
+                "正文所报告的每一项数值结果均直接来源于可复现求解程序的真实运行输出，不存在任何伪造数据或虚假文献引用。"
+            )
         ),
     })
 

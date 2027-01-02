@@ -659,7 +659,14 @@ def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
     if perfect_fit:
         return _build_perfect_fit_return("残差平方和几乎为 0（精确/近精确线性拟合），标准误与异方差/正态检验退化不可用")
 
+    hat_diag = np.asarray(ols.get_influence().hat_matrix_diag, dtype=float)
+    max_leverage = float(np.max(hat_diag)) if len(hat_diag) else float("nan")
+    unit_leverage = bool(np.any(hat_diag >= 1.0 - 1e-10))
+
     hc3 = ols.get_robustcov_results(cov_type="HC3")
+    hc3_bse_arr = np.asarray(hc3.bse, dtype=float)
+    hc3_inferable = bool((not unit_leverage) and np.all(np.isfinite(hc3_bse_arr)))
+
     try:
         diag = ac.check_regression_diagnostics(ols, plot=False, ordered=args.ordered)
     except ValueError as exc:
@@ -669,7 +676,19 @@ def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
     X_z = sm.add_constant((X_design.astype(float) - X_design.mean()) / X_design.std(ddof=1), has_constant="add")
     std_betas = sm.OLS(y_z, X_z).fit().params
 
+    reg_warnings: List[str] = []
+    if not hc3_inferable:
+        reason_hc3 = (
+            f"存在单位杠杆观测（max h_ii = {max_leverage:.6f}，常见于仅含 1 条观测的稀疏分类水平），"
+            "HC3 稳健标准误公式中 (1 - h_ii)^(-2) 退化无定义，已置空 HC3 推断并标记 hc3_inferable=False / inferable=False；"
+            "经典 OLS 点估计与传统标准误列于下表供参考，正式分析请合并稀疏类别或核查极端杠杆点。"
+        )
+        reg_warnings.append(reason_hc3)
+
     L = [f"# 多元线性回归与诊断报告（因变量 `{args.y}`，$n = {int(ols.nobs)}$）\n"]
+    if reg_warnings:
+        for rw in reg_warnings:
+            L.append(f"> ⚠️ **稳健推断阻断（单位杠杆退化）**：{rw}\n")
     L.append("## 一、模型拟合与假设诊断摘要\n")
     L.append(f"- **整体显著性**：$F({int(ols.df_model)}, {int(ols.df_resid)}) = {ols.fvalue:.3f}$，$p$ {_fmt_p(ols.f_pvalue)}")
     L.append(f"- **解释度**：$R^2 = {ols.rsquared:.4f}$，调整后 $R^2_{{\\text{{adj}}}} = {ols.rsquared_adj:.4f}$，AIC = {ols.aic:.2f}")
@@ -679,7 +698,8 @@ def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
     L.append(f"- **异方差检验（Koenker Breusch-Pagan）**：$\\text{{LM}} = {bp['statistic']:.3f}$，$p$ {_fmt_p(bp['p_value'])} → {'未拒绝同方差' if bp['ok'] else '⚠️ 存在异方差，下表已同步给出 **HC3 稳健标准误**'}")
     if args.ordered and diag["autocorrelation"]["statistic"] is not None:
         L.append(f"- **残差自相关（Durbin-Watson，有序序列）**：$DW = {diag['autocorrelation']['statistic']:.3f}$")
-    L.append(f"- **最大方差膨胀因子（VIF）**：`{diag['max_vif']:.2f}`（{'正常 < 5' if diag['max_vif'] < 5 else '⚠️ 存在共线风险，注意估计精度'}）\n")
+    L.append(f"- **最大方差膨胀因子（VIF）**：`{diag['max_vif']:.2f}`（{'正常 < 5' if diag['max_vif'] < 5 else '⚠️ 存在共线风险，注意估计精度'}）")
+    L.append(f"- **最大杠杆值（Leverage）**：`{max_leverage:.4f}`（{'正常 < 1' if not unit_leverage else '⚠️ 命中单位杠杆 h_ii = 1，HC3 稳健推断已阻断'}）\n")
 
     vif_map = dict(zip(diag["vif"]["Variable"], diag["vif"]["VIF"]))
     L.append("## 二、回归系数表（经典 OLS vs HC3 稳健标准误，含 95% CI）\n")
@@ -694,19 +714,27 @@ def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
         b = float(ols.params[name])
         se = float(ols.bse[name])
         pv = float(ols.pvalues[name])
-        rse = float(hc3_se[name])
-        rpv = float(hc3_p[name])
         ols_lo, ols_hi = float(ols_ci_df.loc[name, 0]), float(ols_ci_df.loc[name, 1])
-        hc3_lo, hc3_hi = float(hc3_ci_arr[idx_c, 0]), float(hc3_ci_arr[idx_c, 1])
         sb = "—" if name == "const" else f"{float(std_betas[name]):+.3f}"
         vf = "—" if name == "const" else f"{float(vif_map.get(name, np.nan)):.2f}"
+        if hc3_inferable:
+            rse = float(hc3_se[name])
+            rpv = float(hc3_p[name])
+            hc3_lo, hc3_hi = float(hc3_ci_arr[idx_c, 0]), float(hc3_ci_arr[idx_c, 1])
+            hc3_se_s = f"{rse:.4f}"
+            hc3_ci_s = f"[{hc3_lo:+.4f}, {hc3_hi:+.4f}]"
+            hc3_p_s = _fmt_p(rpv)
+            hc3_ci_out = [hc3_lo, hc3_hi]
+        else:
+            rse, rpv, hc3_ci_out = None, None, None
+            hc3_se_s, hc3_ci_s, hc3_p_s = "—", "—", "—"
         L.append(
             f"| `{name}` | {b:+.4f} | {se:.4f} | [{ols_lo:+.4f}, {ols_hi:+.4f}] | {_fmt_p(pv)} | "
-            f"{rse:.4f} | [{hc3_lo:+.4f}, {hc3_hi:+.4f}] | {_fmt_p(rpv)} | {sb} | {vf} |"
+            f"{hc3_se_s} | {hc3_ci_s} | {hc3_p_s} | {sb} | {vf} |"
         )
         coef_list.append({
             "name": str(name), "B": b, "ols_se": se, "ols_ci95": [ols_lo, ols_hi], "ols_p": pv,
-            "hc3_se": rse, "hc3_ci95": [hc3_lo, hc3_hi], "hc3_p": rpv,
+            "hc3_se": rse, "hc3_ci95": hc3_ci_out, "hc3_p": rpv,
             "std_beta": None if name == "const" else float(std_betas[name]),
             "vif": None if name == "const" else float(vif_map.get(name, np.nan)),
         })
@@ -717,7 +745,13 @@ def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
     L.append("\n> 诊断画图提示：请调用 `plot-sci` 模板 3（回归诊断四联图：残差/Q-Q/Scale-Location/Cook 距离）做可视化目检。")
     payload = _json_safe({
         "command": "regress",
-        "inferable": True,
+        "inferable": hc3_inferable,
+        "ols_inferable": True,
+        "hc3_inferable": hc3_inferable,
+        "unit_leverage_detected": unit_leverage,
+        "max_leverage": max_leverage,
+        "degenerate_reason": reg_warnings[0] if reg_warnings else None,
+        "warnings": reg_warnings,
         "y_col": args.y,
         "x_cols": x_cols,
         "design_cols": design_cols,
@@ -1035,6 +1069,8 @@ def _crosstab_core(args) -> Tuple[str, Dict[str, Any]]:
                 "odds_ratio_woolf": float(or_woolf),
                 "or_ci95": or_ci,
                 "haldane_correction": haldane,
+                "zero_cell": haldane,
+                "ci_method": "woolf_haldane_0.5" if haldane else "woolf",
             }
 
     L = [f"# 列联表独立性检验报告（`{args.row}` × `{args.col}`，$N = {n_total}$，维度 {r_cnt}×{c_cnt}）\n"]
@@ -1054,10 +1090,18 @@ def _crosstab_core(args) -> Tuple[str, Dict[str, Any]]:
         L.append(f"| Pearson $\\chi^2$ 检验 | $\\chi^2 = {chi2_v:.3f}$ | {dof} | {_fmt_p(p_chi2)} | Cramér's $V = {cramers_v:.3f}$ |")
         if fisher_info is not None:
             lo_or, hi_or = fisher_info["or_ci95"]
-            L.append(
-                f"| **Fisher 精确检验（2×2）** | OR = {fisher_info['odds_ratio_exact']:.3f} | — | "
-                f"{_fmt_p(fisher_info['p_value'])} | OR 95% CI [{lo_or:.3f}, {hi_or:.3f}] |"
-            )
+            if fisher_info["haldane_correction"]:
+                raw_or_s = "∞" if math.isinf(fisher_info["odds_ratio_exact"]) else f"{fisher_info['odds_ratio_exact']:.3f}"
+                L.append(
+                    f"| **Fisher 精确检验（2×2，含零单元）** | 原始 OR = {raw_or_s} | — | "
+                    f"{_fmt_p(fisher_info['p_value'])} | Haldane (+0.5) 校正 OR = {fisher_info['odds_ratio_woolf']:.3f}，"
+                    f"Woolf 95% CI [{lo_or:.3f}, {hi_or:.3f}] |"
+                )
+            else:
+                L.append(
+                    f"| **Fisher 精确检验（2×2）** | OR = {fisher_info['odds_ratio_exact']:.3f} | — | "
+                    f"{_fmt_p(fisher_info['p_value'])} | Woolf OR 95% CI [{lo_or:.3f}, {hi_or:.3f}] |"
+                )
         mc_p = None
         if fisher_info is None and pct_low_exp > 20.0:
             # Monte Carlo exact chi-square permutation p-value for sparse R x C tables (>2x2)
@@ -1490,8 +1534,25 @@ def _ts_diag_core(args) -> Tuple[str, Dict]:
     if args.time and args.time not in df_raw.columns:
         raise ValueError(f"时间列不存在: {args.time}")
 
+    def _has_irregular_steps(series: pd.Series) -> bool:
+        sk = series.dropna()
+        if len(sk) < 4:
+            return False
+        raw_diffs = sk.diff().dropna()
+        if pd.api.types.is_timedelta64_dtype(raw_diffs):
+            step_vals = raw_diffs.dt.total_seconds().to_numpy(dtype=float)
+        else:
+            step_vals = pd.to_numeric(raw_diffs, errors="coerce").dropna().to_numpy(dtype=float)
+        pos_steps = step_vals[step_vals > 0]
+        if len(pos_steps) < 3:
+            return False
+        med_step = float(np.median(pos_steps))
+        return bool(med_step > 0 and (float(np.max(pos_steps)) > 1.5 * med_step or float(np.min(pos_steps)) < 0.5 * med_step))
+
     time_warnings: List[str] = []
     df = df_raw[[args.time, args.value]].copy() if args.time else df_raw[[args.value]].copy()
+    has_sort_key = False
+    raw_irregular = False
     if args.time:
         t_parsed = pd.to_datetime(df[args.time], errors="coerce")
         if int(t_parsed.notna().sum()) >= max(3, int(len(df) * 0.8)):
@@ -1499,31 +1560,29 @@ def _ts_diag_core(args) -> Tuple[str, Dict]:
         else:
             df["_sort_key"] = pd.to_numeric(df[args.time], errors="coerce")
         if df["_sort_key"].notna().any():
+            has_sort_key = True
             if not df["_sort_key"].dropna().is_monotonic_increasing:
                 df = df.sort_values("_sort_key", kind="mergesort").reset_index(drop=True)
                 time_warnings.append("已按时间列自动升序重排")
             n_dup_t = int(df["_sort_key"].dropna().duplicated().sum())
             if n_dup_t > 0:
                 time_warnings.append(f"时间列存在 {n_dup_t} 条重复时间戳，请核对是否混入多实体面板")
-            # Detect irregular time intervals / missing periods
-            sk = df["_sort_key"].dropna()
-            if len(sk) >= 4:
-                raw_diffs = sk.diff().dropna()
-                if pd.api.types.is_timedelta64_dtype(raw_diffs):
-                    step_vals = raw_diffs.dt.total_seconds().to_numpy(dtype=float)
-                else:
-                    step_vals = pd.to_numeric(raw_diffs, errors="coerce").dropna().to_numpy(dtype=float)
-                pos_steps = step_vals[step_vals > 0]
-                if len(pos_steps) >= 3:
-                    med_step = float(np.median(pos_steps))
-                    if med_step > 0 and (float(np.max(pos_steps)) > 1.5 * med_step or float(np.min(pos_steps)) < 0.5 * med_step):
-                        time_warnings.append("时间列存在不等间隔或缺期，常规等距差分与滞后阶解读需结合真实时间频率核对")
-        df = df.drop(columns=["_sort_key"])
+            raw_irregular = _has_irregular_steps(df["_sort_key"])
+            if raw_irregular:
+                time_warnings.append("时间列存在不等间隔或缺期，常规等距差分与滞后阶解读需结合真实时间频率核对")
 
     raw_n = len(df)
     y_num = pd.to_numeric(df[args.value], errors="coerce").replace([np.inf, -np.inf], np.nan)
     n_missing = int(y_num.isna().sum())
     df_clean = df.loc[y_num.notna()].copy()
+    if has_sort_key:
+        if n_missing > 0 and (not raw_irregular) and _has_irregular_steps(df_clean["_sort_key"]):
+            time_warnings.append(
+                f"剔除 {n_missing} 条缺失/非有限值后时间列出现缺期/不等间隔，等距差分与滞后计算会压缩真实时间跨度，请先按原频率补齐或审慎解读"
+            )
+        df_clean = df_clean.drop(columns=["_sort_key"])
+    elif "_sort_key" in df_clean.columns:
+        df_clean = df_clean.drop(columns=["_sort_key"])
     df_clean[args.value] = y_num.loc[y_num.notna()].astype(float)
     y = df_clean[args.value].to_numpy(dtype=float)
     n = len(y)
@@ -1645,7 +1704,7 @@ def _ts_diag_core(args) -> Tuple[str, Dict]:
 
     L.append(f"\n## 二、白噪声与自相关诊断（Ljung-Box & ACF/PACF，最大滞后 {max_lag}）\n")
     L.append(f"- **Ljung-Box 检验（lag = {max_lag}）**：$Q({max_lag}) = {lb_final['lb_stat']:.3f}$，$p$ {_fmt_p(lb_final['p_value'])} → {'未拒绝白噪声假设（序列近似纯随机）' if is_white_noise else '显著拒绝白噪声假设（存在可建模的自相关结构）'}。")
-    L.append(f"- **Bartlett 95% 显著带**：$\\pm {band_95:.3f}$；显著 ACF 滞后阶 = `{sig_acf[:8]}`，显著 PACF 滞后阶 = `{sig_pacf[:8]}`。")
+    L.append(f"- **白噪声大样本 95% 参考带（$\\pm 1.96/\\sqrt{{n}}$，自相关序列仅作参考）**：$\\pm {band_95:.3f}$；显著 ACF 滞后阶 = `{sig_acf[:8]}`，显著 PACF 滞后阶 = `{sig_pacf[:8]}`。")
     L.append("\n| Lag | ACF | PACF | Ljung-Box $Q$ | $p$ 值 |")
     L.append("|---|---|---|---|---|")
     for row in lb_rows[: min(len(lb_rows), 12)]:

@@ -10,15 +10,16 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def table(path):
+def table(path, str_cols=None):
     import pandas as pd
 
+    dtype_map = {str(c): "string" for c in (str_cols or []) if c}
     if path.suffix.lower() == ".xlsx":
-        return pd.read_excel(path)
+        return pd.read_excel(path, dtype=dtype_map or None)
     try:
-        return pd.read_csv(path, encoding="utf-8-sig")
+        return pd.read_csv(path, encoding="utf-8-sig", dtype=dtype_map or None)
     except UnicodeDecodeError:
-        return pd.read_csv(path, encoding="gb18030")
+        return pd.read_csv(path, encoding="gb18030", dtype=dtype_map or None)
 
 
 def data_id(path):

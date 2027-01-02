@@ -172,6 +172,7 @@ def cmd_raincloud(args) -> Dict:
     all_vals = np.concatenate(vals_by_g)
     ymin, ymax = float(all_vals.min()), float(all_vals.max())
     span = max(ymax - ymin, 1e-6)
+    kde_ymin, kde_ymax = ymin, ymax
 
     for idx, (gname, vals) in enumerate(zip(groups, vals_by_g)):
         col = C[idx % len(C)]
@@ -182,6 +183,8 @@ def cmd_raincloud(args) -> Dict:
             ys = np.linspace(vals.min() - pad_k, vals.max() + pad_k, 220)
             dens = kde(ys)
             dens_s = dens / max(float(dens.max()), 1e-12) * 0.28
+            kde_ymin = min(kde_ymin, float(ys.min()))
+            kde_ymax = max(kde_ymax, float(ys.max()))
             ax.fill_betweenx(ys, idx + 0.06, idx + 0.06 + dens_s, color=col, alpha=0.22, zorder=2)
             ax.plot(idx + 0.06 + dens_s, ys, color=col, lw=1.35, zorder=3)
 
@@ -203,7 +206,8 @@ def cmd_raincloud(args) -> Dict:
         ax.scatter(idx + jitter, vals, s=16, color=col, alpha=0.48, edgecolors="none", zorder=3)
 
     # Significance / inference annotation (direct from --stats JSON if supplied)
-    y_top = ymax + span * 0.12
+    y_data_top = max(ymax, kde_ymax)
+    y_top = y_data_top + span * 0.12
     anova_badge = None
     if len(groups) == 2:
         brk_text = None
@@ -228,8 +232,9 @@ def cmd_raincloud(args) -> Dict:
                 brk_text = f"Welch t = {tres.statistic:.2f}, {_fmt_p_short(float(tres.pvalue))}, d = {d_v:+.2f}"
         if brk_text:
             h_brk = span * 0.04
-            vc.add_sig_bracket(ax, 0.0, 1.0, ymax + span * 0.10, h_brk, brk_text, ctx, fontsize=8.4)
-            y_top = ymax + span * 0.25
+            y_brk = y_data_top + span * 0.04
+            vc.add_sig_bracket(ax, 0.0, 1.0, y_brk, h_brk, brk_text, ctx, fontsize=8.4)
+            y_top = max(y_top, y_brk + h_brk + span * 0.14)
     elif stat_json is not None and stat_json.get("command") == "anova":
         wa = stat_json.get("welch_anova", {})
         if wa.get("inferable"):
@@ -248,7 +253,7 @@ def cmd_raincloud(args) -> Dict:
     ax.set_xticks(range(len(groups)))
     ax.set_xticklabels(tick_labels)
     ax.set_xlim(-0.42, len(groups) - 0.52)
-    ax.set_ylim(ymin - span * 0.09, y_top)
+    ax.set_ylim(min(ymin - span * 0.09, kde_ymin - span * 0.04), y_top)
     ax.set_ylabel(args.ylabel or args.value)
     if args.title:
         ax.set_title(args.title, loc="left", fontweight="bold", pad=18 if anova_badge else 10)
@@ -1005,18 +1010,32 @@ def cmd_forest(args) -> Dict:
             raise SystemExit(f"forest --regress-json 需要 stat_suite.py regress 或 logistic 导出的 JSON，当前 command={cmd_name!r}")
         if not rj.get("inferable", True):
             raise SystemExit(f"forest --regress-json 传入的回归结果不可推断（inferable=False: {rj.get('reason') or rj.get('degenerate_reason', '退化模型')}），无法绘制置信区间森林图")
-        # If --csv is also passed, verify SHA-256 data_signature against the live CSV to prevent stale JSON mismatch
+        # If --csv is also passed, verify SHA-256 data_signature against the live CSV using the exact same preprocessing as stat_suite.py
         if args.csv and isinstance(rj.get("data_signature"), dict) and rj["data_signature"].get("sha256"):
             sig = rj["data_signature"]
             sig_cols = sig.get("columns") or ([rj.get("y_col")] + list(rj.get("x_cols", [])))
-            cat_set = set((rj.get("categorical_reference_levels") or {}).keys())
-            df_chk = _load_table(Path(args.csv), args.sheet)[sig_cols].copy()
-            for sc in sig_cols:
-                if sc in cat_set:
-                    df_chk[sc] = df_chk[sc].where(df_chk[sc].notna(), np.nan)
-                else:
-                    df_chk[sc] = pd.to_numeric(df_chk[sc], errors="coerce").replace([np.inf, -np.inf], np.nan)
-            df_chk = df_chk.dropna()
+            y_col_sig = rj.get("y_col") or sig_cols[0]
+            x_cols_sig = list(rj.get("x_cols") or [c for c in sig_cols if c != y_col_sig])
+            cat_cols_sig = list((rj.get("categorical_reference_levels") or {}).keys())
+            raw_chk = _load_table(Path(args.csv), args.sheet)[sig_cols].copy()
+            stat_dir = SCRIPT_DIR.parent / "stat-test" / "scripts"
+            if (stat_dir / "regression_design.py").is_file() and y_col_sig in raw_chk.columns and all(c in raw_chk.columns for c in x_cols_sig):
+                if str(stat_dir) not in sys.path:
+                    sys.path.insert(0, str(stat_dir))
+                from regression_design import prepare_regression_design
+                df_chk, _, _, _, _ = prepare_regression_design(raw_chk, y_col_sig, x_cols_sig, cat_cols_sig)
+            else:
+                cat_set = set(cat_cols_sig)
+                df_chk = raw_chk.copy()
+                for sc in sig_cols:
+                    if sc in cat_set:
+                        df_chk[sc] = df_chk[sc].where(df_chk[sc].notna(), np.nan).map(
+                            lambda v: str(v).strip() if pd.notna(v) else np.nan
+                        )
+                        df_chk.loc[df_chk[sc] == "", sc] = np.nan
+                    else:
+                        df_chk[sc] = pd.to_numeric(df_chk[sc], errors="coerce").replace([np.inf, -np.inf], np.nan)
+                df_chk = df_chk.dropna()
             def _fmt_cell(v):
                 if isinstance(v, (int, float, np.number)) and not isinstance(v, (bool, np.bool_)):
                     return f"{float(v):.12g}"
@@ -1054,7 +1073,7 @@ def cmd_forest(args) -> Dict:
             r2_v = rj.get("mcfadden_r2")
             auc_s = f"{float(auc_v):.3f}" if auc_v is not None and math.isfinite(float(auc_v)) else "N/A"
             r2_s = f"{float(r2_v):.3f}" if r2_v is not None and math.isfinite(float(r2_v)) else "N/A"
-            subtitle = f"因变量: {rj.get('y_col', '')} | n = {rj.get('nobs', '?')}, ROC-AUC = {auc_s}, Pseudo R² = {r2_s}"
+            subtitle = f"因变量: {rj.get('y_col', '')} | n = {rj.get('nobs', '?')}, 样本内 ROC-AUC = {auc_s}, Pseudo R² = {r2_s}"
             xlabel = args.xlabel or "优势比 Odds Ratio（95% CI，虚线 OR = 1）"
         else:
             ci_key = "hc3_ci95" if args.se_type == "hc3" else "ols_ci95"

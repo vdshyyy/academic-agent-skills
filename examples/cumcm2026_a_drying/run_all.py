@@ -250,6 +250,8 @@ def _build_repro_manifest(
     frozen_path: Path,
     grid_N: int,
     beta: float,
+    rtol: float = 1e-8,
+    atol: float = 1e-10,
 ) -> dict[str, Any]:
     """Generate reproduction manifest with seeds, runtime metadata, and SHA-256 digests."""
     input_files = []
@@ -303,8 +305,8 @@ def _build_repro_manifest(
         "key_parameters": {
             "grid_N": grid_N,
             "beta_tanh": beta,
-            "rtol": 1e-8,
-            "atol": 1e-10,
+            "rtol": rtol,
+            "atol": atol,
             "h_W_m2K": 25.0,
             "hm_m_s": 8e-7,
             "C_crit_kgkg": 0.15,
@@ -492,6 +494,7 @@ def main() -> int:
     manifest = _build_repro_manifest(
         mode=mode, root=PROJECT_ROOT, out_root=out_root,
         frozen_path=frozen_path, grid_N=grid_N, beta=2.0,
+        rtol=rtol_q34, atol=atol_q34,
     )
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"[5/5] Frozen ledger -> {frozen_path.relative_to(PROJECT_ROOT).as_posix()}", flush=True)

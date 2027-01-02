@@ -2,6 +2,28 @@
 
 All notable changes to `vdshyyy/academic-workbench-skills` are documented here.
 
+## [v4.0.1] — 2027-01-02
+### Statistical Reliability, Leakage Isolation & Cross-Module Verification Hardening
+- **`stat-test` (`stat_suite.py` & `workbench_io.py`)**:
+  - **Unit-leverage HC3 guard in `regress`**: Detects unit-leverage observations ($h_{ii} \ge 1 - 10^{-10}$, e.g. singleton categories) and non-finite HC3 SEs; transparently preserves OLS estimates (`ols_inferable=True`) while setting HC3 SE/CI/$p$ to `None` (`hc3_inferable=False`, `inferable=False`, `unit_leverage_detected=True`) to eliminate row-order-dependent IEEE-754 artifacts.
+  - **Zero-cell 2×2 `crosstab` reporting clarity**: Explicitly separates raw Fisher exact OR (`原始 OR = 0` or `∞`) from Haldane (+0.5) adjusted OR (`odds_ratio_woolf`) and Woolf 95% CI (`ci_method: "woolf_haldane_0.5"`, `zero_cell: true`).
+  - **Post-dropna time-gap check & accurate band wording in `ts-diag`**: Re-checks time-step regularity after dropping missing/non-finite `y` rows, and replaces `Bartlett 95% 显著带` with `白噪声大样本 95% 参考带（±1.96/√n，自相关序列仅作参考）`.
+  - **Leading-zero ID preservation (`workbench_io.py`)**: Added `str_cols` support so participant/group IDs like `"001"` and `"1"` never collide on CSV/Excel read.
+- **`stat-ml` & `stat-survey` Leakage & ID Fixes**:
+  - **Eliminated held-out dtype leakage (`experiment.py`)**: Numeric vs categorical feature typing is now inferred strictly from development rows (`dev`), then coerced across held-out rows so dirty strings in test cells become `NaN` (imputed by dev median) without affecting dev preprocessing, OOF metrics, or thresholds.
+  - **Zero-padded ID preservation (`survey.py` & `experiment.py`)**: Passes `id` / group `key` columns via `str_cols` so `"001"` vs `"1"` remain distinct during screening and group splitting.
+- **`stat-research` (`review.py`) Deep Evidence Verification**:
+  - Recomputes all candidate models' OOF metrics (`oof_metrics`), binary max-F1 thresholds (`thresholds`), and winning model (`selected`) directly from `oof.csv` to block OOF/winner tampering.
+  - Checks nested sub-test inferability (`welch`, `welch_anova`, `paired_t`, `ols_anova`), checks both `y_col` and `survey.py`'s `y` against `plan["target"]`, verifies `stat-test` column-level SHA-256 `data_signature` against `--data`, and adds `--efa-data` to detect cross-file EFA/CFA participant ID overlap.
+- **Visualization & Causal DAG Hardening (`plot_cli.py`, `academic_diagrams.py`, `mv9_pairs_corr_combo.py`)**:
+  - **`forest` SHA-256 categorical parity & in-sample label**: Reuses `prepare_regression_design` when verifying `--regress-json` against `--csv` (fixing false `STAT_DATA_MISMATCH` on numeric-coded categoricals with `NaN` and whitespace-padded text factors) and labels logistic forest subtitles as `样本内 ROC-AUC`.
+  - **`raincloud` KDE envelope clearance**: Tracks full plotted KDE upper/lower bounds so KDE tails never pierce significance brackets or touch the x-axis.
+  - **Acyclic `causal_dag` enforcement & identification note**: Added Kahn topological sort cycle/self-loop rejection (`ValueError`) and sharpened `03_causal_dag` notes to distinguish IV total-effect identification (LATE) from mediation decomposition prerequisites.
+  - **`mv9_pairs_corr_combo.py`**: Added BH-FDR multiple-testing adjustment across all 10 unique upper-triangle pairs with explanatory footnote.
+- **Flagship PDE Example Consistency (`examples/cumcm2026_a_drying/`)**:
+  - `run_all.py` writes actual `rtol`/`atol` into `复现清单.json`; `flow_overall_model` notes both official (`N=200`) and synthetic (`N=100`) grids; `build_paper.py` computes dynamic radius milestones and steady-state diagnostics before the Abstract so Abstract, Section 3.1, Section 5.4, and Appendix B stay 100% truthful in synthetic mode (22/22 frozen claims + `audit_paper.py PASS`).
+- **Regression Coverage (63 → 66 Domain Tests)**: Added dedicated adversarial tests covering all 7 P0 fixes across `tests/test_stat.py`, `tests/test_viz.py`, and `tests/test_student.py`.
+
 ## [v4.0.0] — 2027-01-02
 ### Study design, questionnaire analysis and honest prediction
 - Added `stat-ml` for binary and continuous outcomes, common folds, held-out evaluation, exact linear SHAP exports and verified plots.

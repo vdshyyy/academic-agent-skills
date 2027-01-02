@@ -31,7 +31,8 @@ def scale_analysis(a):
         raise ValueError("row 和 source_row 是保留列名")
     if any(config.get(k) in items for k in ("id", "duration")):
         raise ValueError("受试者 ID、作答时长不可用作题项")
-    df = table(a.input)
+    id_col = config.get("id")
+    df = table(a.input, str_cols=[id_col] if id_col else None)
     raw = df[items]
     z = raw.apply(pd.to_numeric, errors="coerce")
     bad = raw.notna() & (z.isna() | (z < low) | (z > high) | (z % 1 != 0))
@@ -46,8 +47,9 @@ def scale_analysis(a):
             raise ValueError("检查作答时间和阈值")
         flags["too_fast"] = seconds < threshold
         flags["time_missing"] = seconds.isna()
-    if "id" in config:
-        ids = df[config["id"]]
+    if id_col:
+        ids = df[id_col].astype("string").str.strip()
+        ids = ids.where(ids.notna() & (ids != ""), pd.NA)
         flags["duplicate_id"] = ids.notna() & ids.duplicated(keep=False)
         flags["id_missing"] = ids.isna()
     flags["review"] = flags.drop(columns="row").astype(bool).any(axis=1)

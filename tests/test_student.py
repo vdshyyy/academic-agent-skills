@@ -161,3 +161,87 @@ class TestStudent(unittest.TestCase):
         errors,notes,_ = review.assess(self.plan,None)
         self.assertTrue(any("识别策略" in x for x in errors))
         self.assertTrue(notes)
+
+    def test_v401_heldout_dtype_isolation_id_zero_padding_and_oof_review(self):
+        """v4.0.1: held-out dirty strings cannot leak dtype; '001' vs '1' IDs distinct; review blocks OOF/nested/data/ID traps."""
+        # 1) Held-out dirty string in numeric column must NOT alter dev feature typing, OOF metrics, or thresholds
+        first = ml.run(self.a)
+        dirty = self.df.copy()
+        dirty["sleep"] = dirty["sleep"].astype(object)
+        dirty.loc[first["test_rows"][0], "sleep"] = "未答"
+        dirty_path = self.d / "dirty_test.csv"
+        dirty.to_csv(dirty_path, index=False)
+        a_dirty = SimpleNamespace(**vars(self.a))
+        a_dirty.input = dirty_path
+        a_dirty.out = self.d / "out_dirty"
+        second = ml.run(a_dirty)
+        for k in ("thresholds", "oof_metrics", "selected"):
+            self.assertEqual(first[k], second[k])
+        self.assertIn("sleep", second["x_cols"])
+        self.assertNotIn("sleep", second["categorical"])
+
+        # 2) Leading-zero participant IDs '001' and '1' must stay distinct in survey screening
+        id_df = self.df.iloc[:12].copy()
+        id_df["id"] = ["001", "1", "002", "2", "003", "3", "004", "4", "005", "5", "006", "6"]
+        id_path = self.d / "ids.csv"
+        id_df.to_csv(id_path, index=False)
+        a_id = SimpleNamespace(**vars(self.a))
+        a_id.input = id_path
+        a_id.out = self.d / "out_id"
+        a_id.mode = "screen"
+        survey.scale_analysis(a_id)
+        self.assertEqual(int(pd.read_csv(a_id.out / "flags.csv").duplicate_id.sum()), 0)
+
+        # 3) review.assess catches OOF metric tampering, threshold tampering, and wrong winning model
+        ev_file = self.a.out / "result.json"
+        for mut_name, mut_fn in (
+            ("oof_ap", lambda d: d["oof_metrics"]["baseline"].__setitem__("ap", 0.9999)),
+            ("thresh", lambda d: d["thresholds"].__setitem__("linear", 0.95)),
+            ("winner", lambda d: d.__setitem__("selected", "baseline" if d["selected"] != "baseline" else "linear")),
+        ):
+            copy_d = json.loads(ev_file.read_text(encoding="utf-8"))
+            mut_fn(copy_d)
+            tampered = self.a.out / f"tampered_{mut_name}.json"
+            tampered.write_text(json.dumps(copy_d), encoding="utf-8")
+            errs, _, _ = review.assess(self.plan, tampered, self.source)
+            self.assertTrue(errs, f"Expected review.assess to block {mut_name} tampering")
+
+        # 4) review.assess catches nested inferable=False in stat-test compare2 JSON
+        c2_bad = self.d / "c2_bad.json"
+        c2_bad.write_text(json.dumps({"command": "compare2", "welch": {"inferable": False}}), encoding="utf-8")
+        plan_inf = dict(self.plan, goal="association", target="score")
+        errs_c2, _, _ = review.assess(plan_inf, c2_bad)
+        self.assertTrue(any("拒绝推断" in e for e in errs_c2), errs_c2)
+
+        # 5) review.assess catches cross-file EFA/CFA participant ID overlap even when files differ
+        efa_df = self.df.iloc[:120].copy()
+        cfa_df = self.df.iloc[100:220].copy()  # overlaps 20 participant IDs
+        efa_p = self.d / "efa_split.csv"
+        cfa_p = self.d / "cfa_split.csv"
+        efa_df.to_csv(efa_p, index=False)
+        cfa_df.to_csv(cfa_p, index=False)
+        a_e = SimpleNamespace(**vars(self.a))
+        a_e.input, a_e.out, a_e.mode = efa_p, self.d / "efa_o", "efa"
+        survey.scale_analysis(a_e)
+        a_c = SimpleNamespace(**vars(self.a))
+        a_c.input, a_c.out, a_c.mode = cfa_p, self.d / "cfa_o", "cfa"
+        survey.scale_analysis(a_c)
+        plan_m = dict(self.plan, goal="measurement", structure="two")
+        errs_ov, _, _ = review.assess(plan_m, a_c.out / "result.json", cfa_p, a_e.out / "result.json", efa_data=efa_p)
+        self.assertTrue(any("重复受试者" in e for e in errs_ov), errs_ov)
+
+        # 6) review.assess verifies stat-test column-level SHA-256 data_signature against --data
+        import subprocess, sys
+        ss_cli = str(Path(__file__).resolve().parents[1] / "skills/stat-test/scripts/stat_suite.py")
+        reg_json = self.d / "st_reg.json"
+        self.assertEqual(
+            subprocess.run([sys.executable, ss_cli, "regress", str(self.source), "--y", "score", "--x", "sleep", "--json-out", str(reg_json)], capture_output=True, text=True).returncode,
+            0,
+        )
+        self.assertFalse(review.assess(plan_inf, reg_json, self.source)[0])
+        tampered_csv = self.d / "st_tampered.csv"
+        tdf = self.df.copy()
+        tdf["score"] = tdf["score"] + 1.0
+        tdf.to_csv(tampered_csv, index=False)
+        errs_sig, _, _ = review.assess(plan_inf, reg_json, tampered_csv)
+        self.assertTrue(any("指纹" in e for e in errs_sig), errs_sig)

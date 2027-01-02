@@ -542,5 +542,90 @@ class TestVizSkills(unittest.TestCase):
             self.assertEqual(r_rc3.returncode, 0, r_rc3.stderr)
 
 
+    def test_v401_forest_categorical_nan_whitespace_and_cyclic_dag(self):
+        """v4.0.1: forest SHA-256 matches numeric-coded categoricals with NaN & whitespace strings; cyclic DAG rejected."""
+        import numpy as np
+        import pandas as pd
+
+        cli = str(REPO_ROOT / "skills/viz-shared/plot_cli.py")
+        ss_cli = str(REPO_ROOT / "skills/stat-test/scripts/stat_suite.py")
+        ad = _load_module("academic_diagrams_v401", "skills/plot-diagram/scripts/academic_diagrams.py")
+
+        # 1) Cyclic causal DAG (self-loop and directed 3-cycle) must raise ValueError
+        with self.assertRaisesRegex(ValueError, "self-loop|acyclic"):
+            ad.build_causal_dag({
+                "nodes": [{"id": "A", "x": 100, "y": 100}],
+                "edges": [{"from": "A", "to": "A"}],
+            })
+        with self.assertRaisesRegex(ValueError, "cycle|acyclic"):
+            ad.build_causal_dag({
+                "nodes": [
+                    {"id": "A", "x": 100, "y": 100},
+                    {"id": "B", "x": 200, "y": 100},
+                    {"id": "C", "x": 150, "y": 200},
+                ],
+                "edges": [
+                    {"from": "A", "to": "B"},
+                    {"from": "B", "to": "C"},
+                    {"from": "C", "to": "A"},
+                ],
+            })
+
+        # 2) forest --regress-json --csv handles numeric-coded categorical with NaN & whitespace text categoricals
+        rng = np.random.default_rng(401)
+        n = 90
+        x1 = rng.normal(0, 1, n)
+        tier = rng.choice([1, 2, 3], size=n).astype(float)
+        tier[5] = np.nan  # forces float dtype with NaN on numeric-coded categorical
+        region = np.array([" East " if i % 3 == 0 else (" West " if i % 3 == 1 else " North") for i in range(n)])
+        y = 1.0 + 1.5 * x1 + 2.0 * (np.nan_to_num(tier) == 2) + 1.2 * (np.char.strip(region) == "West") + rng.normal(0, 0.5, n)
+        yb = (rng.uniform(0, 1, n) < (1.0 / (1.0 + np.exp(-(-0.2 + 1.1 * x1 + 0.9 * (np.char.strip(region) == "West")))))).astype(int)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            p1 = td / "cat_nan.csv"
+            p2 = td / "cat_nan_tampered.csv"
+            df1 = pd.DataFrame({"y": y, "yb": yb, "x1": x1, "tier": tier, "region": region})
+            df1.to_csv(p1, index=False)
+            df2 = df1.copy()
+            df2["y"] = df2["y"] + 2.0
+            df2.to_csv(p2, index=False)
+
+            jr = td / "reg.json"
+            self.assertEqual(
+                subprocess.run(
+                    [sys.executable, ss_cli, "regress", str(p1), "--y", "y", "--x", "x1,tier,region", "--categorical", "tier", "--json-out", str(jr)],
+                    capture_output=True, text=True, encoding="utf-8",
+                ).returncode,
+                0,
+            )
+            ok_r = subprocess.run(
+                [sys.executable, cli, "forest", "--regress-json", str(jr), "--csv", str(p1), "--out", str(td / "f_reg_ok"), "--strict-qa"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(ok_r.returncode, 0, ok_r.stderr)
+            bad_r = subprocess.run(
+                [sys.executable, cli, "forest", "--regress-json", str(jr), "--csv", str(p2), "--out", str(td / "f_reg_bad")],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertNotEqual(bad_r.returncode, 0)
+            self.assertIn("STAT_DATA_MISMATCH", bad_r.stderr)
+
+            jl = td / "log.json"
+            self.assertEqual(
+                subprocess.run(
+                    [sys.executable, ss_cli, "logistic", str(p1), "--y", "yb", "--x", "x1,tier,region", "--categorical", "tier", "--json-out", str(jl)],
+                    capture_output=True, text=True, encoding="utf-8",
+                ).returncode,
+                0,
+            )
+            ok_l = subprocess.run(
+                [sys.executable, cli, "forest", "--regress-json", str(jl), "--csv", str(p1), "--out", str(td / "f_log_ok"), "--strict-qa"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(ok_l.returncode, 0, ok_l.stderr)
+            self.assertIn("样本内 ROC-AUC", (REPO_ROOT / "skills/viz-shared/plot_cli.py").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

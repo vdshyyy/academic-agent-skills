@@ -634,12 +634,34 @@ def build_causal_dag(spec: Dict[str, Any], preset: str = "paper") -> Tuple[str, 
         "unobserved": {"fill": "#FFFFFF", "stroke": "#64748B", "sw": 1.9, "dash": "5,4"},
     }
 
+    # Enforce strict acyclicity (DAG invariant) via Kahn's topological sort
+    indeg = {nid: 0 for nid in nmap}
+    adj: dict[str, list[str]] = {nid: [] for nid in nmap}
+    for e in edges:
+        u, v = e.get("from"), e.get("to")
+        if u not in nmap:
+            raise ValueError(f"causal_dag edge references unknown 'from' node id: {u!r}")
+        if v not in nmap:
+            raise ValueError(f"causal_dag edge references unknown 'to' node id: {v!r}")
+        if u == v:
+            raise ValueError(f"causal_dag contains self-loop on node {u!r} (a causal DAG must be acyclic)")
+        adj[u].append(v)
+        indeg[v] += 1
+    queue = [nid for nid, deg in indeg.items() if deg == 0]
+    visited = 0
+    while queue:
+        cur = queue.pop()
+        visited += 1
+        for nxt in adj[cur]:
+            indeg[nxt] -= 1
+            if indeg[nxt] == 0:
+                queue.append(nxt)
+    if visited != len(nmap):
+        cyc = sorted(nid for nid, deg in indeg.items() if deg > 0)
+        raise ValueError(f"causal_dag contains a directed cycle involving nodes {cyc} (a causal DAG must be acyclic)")
+
     edge_svg = []
     for e in edges:
-        if e["from"] not in nmap:
-            raise ValueError(f"causal_dag edge references unknown 'from' node id: {e['from']!r}")
-        if e["to"] not in nmap:
-            raise ValueError(f"causal_dag edge references unknown 'to' node id: {e['to']!r}")
         a = nmap[e["from"]]
         b = nmap[e["to"]]
         x1, y1 = float(a["x"]), float(a["y"])
@@ -1198,8 +1220,8 @@ DEMO_SPECS: List[Tuple[str, Dict[str, Any]]] = [
             {"from": "U", "to": "Y", "kind": "unobserved", "curve": -44},
         ],
         "notes": [
-            "**后门识别条件 (Backdoor)**：无未观测混杂 U 时，控制 {C} 阻断 X ← C → Y；若 U 存在，借工具变量 Z 识别 LATE。",
-            "**总效应分解**：TE = Direct (c') + Indirect (\\alpha \\times \\beta)，中介占比 PM = (\\alpha \\beta) / TE。",
+            "**识别边界 (Backdoor / IV)**：无未观测混杂 U 时控制 {C} 阻断 X ← C → Y；若存在 U，单工具变量 Z 仅可识别总因果效应 (LATE)。",
+            "**中介分解前提**：TE = Direct (c') + Indirect (\\alpha \\times \\beta) 需满足无未观测混杂 U 与序贯可忽略性假设。",
         ],
     }),
     ("04_step_timeline", {

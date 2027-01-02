@@ -21,7 +21,7 @@ python examples/student_study/run_study.py --out study_run
 ```
 
 - 🧩 **按需单用 & 明确边界**：若毕业论文终稿需套用学校定制封面/奇偶页眉母版，建议用本套件出好核心实证章节与 300 DPI 图表再贴入校版模板，或按 `--profile stat-viz` 单装统计与绘图套件；本套件**刻意不把高度定制的 LMM/贝叶斯 MCMC/经管面板 DID·IV 强塞进黑盒 CLI**，也并非“无人复核的自动科研系统”（设计取舍详见 [`docs/DESIGN_TRADEOFFS.md`](docs/DESIGN_TRADEOFFS.md)）。
-- **开箱核心优势**：**按统计学分析规范与中文学术场景深度打磨**（原生可编辑 Word OMML 公式、GB/T 7714 文献、内容自适应列宽中文三线表、短报告 `--no-toc` 与纵向框架图防压糊、Windows 原生 Word COM 主路径 + macOS/Linux LibreOffice 自动兜底）· 54 套离线科研绘图模板 + **12 类真数据一行出图 CLI**（直读 `compare2`/`paired`/`anova`/`regress`/`logistic` JSON + SHA-256 防错配） · **10 大统计推断与时序诊断子命令**（`regress`/`logistic` 原生支持分类自变量自动哑变量、**`ts-diag` 含 $I(1)$ 差分后 ACF/PACF 与缺期检测**）· Ubuntu + Windows 双平台 CI（63 项分域单元与统计真值反例单测、54 套模板冒烟、5 阶段真 `.docx` 闭环 + 完整 PDE 动边界数模零版权一键复现工程）。
+- **开箱核心优势**：**按统计学分析规范与中文学术场景深度打磨**（原生可编辑 Word OMML 公式、GB/T 7714 文献、内容自适应列宽中文三线表、短报告 `--no-toc` 与纵向框架图防压糊、Windows 原生 Word COM 主路径 + macOS/Linux LibreOffice 自动兜底）· 54 套离线科研绘图模板 + **12 类真数据一行出图 CLI**（直读 `compare2`/`paired`/`anova`/`regress`/`logistic` JSON + SHA-256 防错配） · **10 大统计推断与时序诊断子命令**（`regress`/`logistic` 原生支持分类自变量自动哑变量、**`ts-diag` 含 $I(1)$ 差分后 ACF/PACF 与缺期检测**）· Ubuntu + Windows 双平台 CI（66 项分域单元与统计真值反例单测、54 套模板冒烟、5 阶段真 `.docx` 闭环 + 完整 PDE 动边界数模零版权一键复现工程）。
 - **架构设计说明（刻意取舍，详见 [`docs/DESIGN_TRADEOFFS.md`](docs/DESIGN_TRADEOFFS.md)）**：
   - **直接运行脚本**：`stat_suite.py`、`plot_cli.py`、`audit_paper.py` 等工具沿用独立命令入口，保留同级技能及共享脚本，clone 后无需 `pip install -e .` 或构建包即可跨 Agent 平台直接调用；
   - **内嵌成图画廊 & 按需参考库**：预览画廊直接随仓库版本化存放（零外链失效、离线/fork 可见，`git clone --depth=1` 浅克隆）；`skills/math-shared/assets/` 与各 Skill `references/` 采用渐进式披露，日常零常驻上下文 Token 占用；
@@ -248,7 +248,7 @@ python skills/viz-shared/plot_cli.py raincloud --csv cleaned.csv --group group -
 python tests/smoke_plot_templates.py --all
 ```
 - **开箱可复现验证**：
-  - 轻量 5 阶段端到端闭环（[`examples/quick_demo/`](examples/quick_demo/README.md)）：支持 `--seed <N>` 切换随机种子验证全链路联动，与 63 项分域行为/统计学标准答案单测、54 套绘图模板全量冒烟、以及下方 PDE 动边界工程一同接入 Ubuntu + Windows 双平台 GitHub Actions CI。
+  - 轻量 5 阶段端到端闭环（[`examples/quick_demo/`](examples/quick_demo/README.md)）：支持 `--seed <N>` 切换随机种子验证全链路联动，与 66 项分域行为/统计学标准答案单测、54 套绘图模板全量冒烟、以及下方 PDE 动边界工程一同接入 Ubuntu + Windows 双平台 GitHub Actions CI。
   - **完整数学建模可复现工程**（[`examples/cumcm2026_a_drying/`](examples/cumcm2026_a_drying/README.md)）：圆柱形中药材热风烘干热质耦合非稳态 PDE 与随体动边界（Landau–ALE）求解套件。内置 `--mode synthetic` 零版权附件一键复现（自动定位本仓库 `skills/`，无需预装全局技能），~1 分钟内输出全部 4 份结果表、15 张 300 DPI PNG+SVG 图表、`frozen_numbers.json`、300+ 原生 Word OMML 公式论文并通过 `audit_paper.py` 0 错通关。
 - **HTML/SVG 高清渲染**（`plot-diagram`）：自动调用本机已安装的 Chrome 或 Microsoft Edge 无头模式（Linux 容器自动附加 `--no-sandbox` 兜底），无需额外安装浏览器驱动。
 - **Word 跨平台转 PDF 与视觉目检**（`office-word`）：Windows 装有 Microsoft Word 时优先走原生 COM 引擎（100% 忠实于 Office 分页、目录域与 OMML 渲染）；macOS / Linux 或未装 Office 时自动降级至 LibreOffice (`soffice --headless`) + `pymupdf`。
