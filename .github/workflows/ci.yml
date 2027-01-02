@@ -127,6 +127,16 @@ jobs:
           pip install numpy pandas scipy statsmodels pingouin matplotlib pillow scikit-learn networkx python-docx openpyxl lxml defusedxml
           (cd skills/office-word && npm install --no-audit --no-fund)
 
+      - name: Run survey, out-of-fold prediction, real SHAP plots and evidence audit
+        run: |
+          if ! python examples/student_study/run_study.py --out "$RUNNER_TEMP/student_study" > study.log 2>&1; then
+            tail -n 18 study.log | while IFS= read -r line; do
+              echo "::error title=Student study::${line//%/%25}"
+            done
+            exit 1
+          fi
+          cat study.log
+
       - name: Run core behavioral & statistical-oracle unit tests
         run: |
           python -m unittest discover -s tests -v
@@ -153,9 +163,6 @@ jobs:
           assert b["seed"] == 2026 and curr != prev, f"Downstream values did not propagate across seeds: {prev} vs {curr}"
           print(f"Verified single-dataset seed propagation: seed=42 ({prev}) -> seed=2026 ({curr})")
           PY
-
-      - name: Run survey, out-of-fold prediction, real SHAP plots and evidence audit
-        run: python examples/student_study/run_study.py --out "$RUNNER_TEMP/student_study"
 
       - name: Run batch smoke test across all 54 plotting templates
         run: |

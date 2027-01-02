@@ -30,7 +30,7 @@ def regression(df, name, stem):
     axes[0].set(xlabel="观测值", ylabel="预测值")
     axes[1].axhline(0, ls="--", color=ctx["tokens"]["ink_muted"])
     axes[1].scatter(pred, y-pred, alpha=.7, color=ctx["colors"][1])
-    axes[1].set(xlabel="预测值", ylabel="残差（观测值 − 预测值）")
+    axes[1].set(xlabel="预测值", ylabel="残差（观测值减预测值）")
     fig.suptitle(f"留出集 · {name}    RMSE = {np.sqrt(np.mean((y-pred)**2)):.4g}")
     report = vc.save_pub_fig(fig, stem, formats=("png", "pdf"), dpi=300, ctx=ctx)
     plt.close(fig)
