@@ -185,48 +185,6 @@ function containsBoldOrCode(text) {
 }
 
 /**
- * ISSUE 7 FIX: Parse text into TextRun and Math mixed array (for inline formulas)
- * Strict regex - only matches actual math content, not plain numbers or words
- * @param {string} text - Input text
- * @returns {Array} Array of TextRun and Math objects
- */
-function parseInlineContent(text, bold = false) {
-  const children = [];
-
-  const mathPattern = /\$([^$]+)\$|([A-Z][₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ]+\*?\s*\([^)]+\))|([A-Z]\s*\([^)]*[αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ][^)]*\))|([αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ][₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ]*\*?)|([A-Za-z][₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ]+\*?)|([A-Z]\*)/g;
-
-  let lastIndex = 0;
-  let match;
-
-  while ((match = mathPattern.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      const plainText = text.slice(lastIndex, match.index);
-      if (plainText) {
-        children.push(new TextRun({ text: plainText, bold }));
-      }
-    }
-
-    const mathContent = match[1] || match[2] || match[3] || match[4] || match[5] || match[6];
-    if (mathContent) {
-      const latex = unicodeToLatex(mathContent);
-      children.push(renderLatexToMath(latex, false, mathContent, 'inline'));
-    }
-
-    lastIndex = match.index + match[0].length;
-  }
-
-  if (lastIndex < text.length) {
-    children.push(new TextRun({ text: text.slice(lastIndex), bold }));
-  }
-
-  if (children.length === 0) {
-    children.push(new TextRun({ text, bold }));
-  }
-
-  return children;
-}
-
-/**
  * ISSUE 8 FIX: Parse text with math content and citations
  * Citations [n] are converted to superscript format
  * @param {string} text - Input text
@@ -1082,9 +1040,9 @@ function buildContentFromMarkdown(markdownPath) {
   return content;
 }
 
-// ?????????????????????????????????????????????????????????????????????????????
+// ─────────────────────────────────────────────────────────────────────────────
 // ISSUE 3 FIX: Manual heading numbering for synchronized counters
-// ?????????????????????????????????????????????????????????????????????????????
+// ─────────────────────────────────────────────────────────────────────────────
 
 /** Reset heading counters (call at start of document) */
 function resetHeadingCounters() {
@@ -1546,7 +1504,7 @@ const CONTENT = INPUT_MARKDOWN
       ref('Sutton R S, Barto A G. Reinforcement Learning: An Introduction[M]. 2nd ed. Cambridge: MIT Press, 2018.'),
     ];
 
-// ?????????????????????????????????????????????????????????????????????????????
+// ─────────────────────────────────────────────────────────────────────────────
 // Build & write document
 // ─────────────────────────────────────────────────────────────────────────────
 

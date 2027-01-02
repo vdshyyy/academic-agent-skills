@@ -561,6 +561,30 @@ def cmd_anova(args) -> str:
     return md
 
 
+def _compute_table_fingerprint(df: pd.DataFrame, cols: list[str], schema: str = "table_cols_sha256_v1") -> Dict[str, Any]:
+    """Compute a deterministic row-order-invariant SHA-256 content fingerprint over specified columns."""
+    rows = []
+    for rec in df[cols].itertuples(index=False, name=None):
+        parts = []
+        for v in rec:
+            if isinstance(v, (int, float, np.number)) and not isinstance(v, bool):
+                parts.append(f"{float(v):.12g}")
+            else:
+                parts.append(str(v))
+        rows.append("\t".join(parts))
+    rows.sort()
+    h = hashlib.sha256()
+    h.update(("\0".join(str(c) for c in cols) + f"\0{len(rows)}\n").encode("utf-8"))
+    for line in rows:
+        h.update((line + "\n").encode("utf-8"))
+    return {
+        "schema": schema,
+        "columns": [str(c) for c in cols],
+        "n": len(rows),
+        "sha256": h.hexdigest(),
+    }
+
+
 def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
     x_cols = [c.strip() for c in args.x.split(",") if c.strip()]
     if not x_cols:
@@ -694,6 +718,7 @@ def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
         "y_col": args.y,
         "x_cols": x_cols,
         "nobs": int(ols.nobs),
+        "data_signature": _compute_table_fingerprint(df, [args.y] + x_cols, schema="regress_cols_sha256_v1"),
         "r_squared": float(ols.rsquared),
         "r_squared_adj": float(ols.rsquared_adj),
         "f_stat": float(ols.fvalue),
@@ -950,6 +975,7 @@ def _corr_core(args) -> Tuple[str, Dict[str, Any]]:
         "x_col": args.x,
         "y_col": args.y,
         "n": n,
+        "data_signature": _compute_table_fingerprint(pd.DataFrame({args.x: xv, args.y: yv}), [args.x, args.y], schema="corr_cols_sha256_v1"),
         "inferable": not non_inferable,
         "insufficient_sample": insufficient_n,
         "constant_variable": constant_var,
@@ -1058,6 +1084,7 @@ def _crosstab_core(args) -> Tuple[str, Dict[str, Any]]:
         "row_col": args.row,
         "col_col": args.col,
         "n_total": n_total,
+        "data_signature": _compute_table_fingerprint(df, [args.row, args.col], schema="crosstab_cols_sha256_v1"),
         "shape": [r_cnt, c_cnt],
         "inferable": not degenerate,
         "counts": {str(r): {str(c): int(ct.loc[r, c]) for c in ct.columns} for r in ct.index},
@@ -1201,6 +1228,7 @@ def _logistic_core(args) -> Tuple[str, Dict[str, Any]]:
         "y_col": args.y,
         "x_cols": x_cols,
         "nobs": nobs,
+        "data_signature": _compute_table_fingerprint(df, [args.y] + x_cols, schema="logistic_cols_sha256_v1"),
         "n_pos": n_pos,
         "n_neg": n_neg,
         "inferable": True,
@@ -1318,6 +1346,7 @@ def _rm_anova_core(args) -> Tuple[str, Dict[str, Any]]:
         L.append(f"- **非参稳健对照（Friedman 检验）**：$Q({n_levels - 1}) = {q_stat:.3f}$，$p$ {_fmt_p(p_fr)}，Kendall's $W = {w_kendall:.3f}$")
 
     posthoc_list = []
+    posthoc_warning = None
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -1334,8 +1363,9 @@ def _rm_anova_core(args) -> Tuple[str, Dict[str, Any]]:
             g_ab = float(r["hedges"]) if pd.notna(r.get("hedges")) else float("nan")
             L.append(f"| {a_nm} | {b_nm} | {diff_ab:+.4f} | {t_ab:+.3f} | {_fmt_p(p_ab)} | {g_ab:+.3f} |")
             posthoc_list.append({"A": a_nm, "B": b_nm, "mean_diff": diff_ab, "t": t_ab, "p_bonf": p_ab, "hedges_g": g_ab})
-    except Exception:
-        pass
+    except Exception as exc:
+        posthoc_warning = f"事后两两比较计算失败（{type(exc).__name__}: {exc}）"
+        L.append(f"\n> ⚠️ **事后比较提示**：{posthoc_warning}。")
 
     payload = _json_safe({
         "command": "rm-anova",
@@ -1345,6 +1375,7 @@ def _rm_anova_core(args) -> Tuple[str, Dict[str, Any]]:
         "n_levels": n_levels,
         "n_subjects_complete": n_subj_complete,
         "n_subjects_total": n_subj_total,
+        "data_signature": _compute_table_fingerprint(df_comp, [args.subject, args.within, args.value], schema="rm_anova_cols_sha256_v1"),
         "inferable": True,
         "levels": level_stats,
         "rm_anova": {
@@ -1355,6 +1386,7 @@ def _rm_anova_core(args) -> Tuple[str, Dict[str, Any]]:
         },
         "friedman": friedman_info,
         "posthoc_bonf": posthoc_list,
+        "posthoc_warning": posthoc_warning,
     })
     return "\n".join(L), payload
 

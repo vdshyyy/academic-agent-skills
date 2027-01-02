@@ -2,6 +2,13 @@
 
 All notable changes to `vdshyyy/academic-workbench-skills` are documented here.
 
+## [v3.2.1] — 2027-01-02
+### Design Rationale, Universal SHA-256 Contracts & Modularized Test Suite
+- **Architecture Trade-offs Documentation**: Added [`docs/DESIGN_TRADEOFFS.md`](docs/DESIGN_TRADEOFFS.md) (linked from `README.md`) transparently documenting our 5 intentional Agent Skills design choices (single-file zero-install CLIs, multi-engine academic quality stack with `--profile` decoupling, MIT-clean `office-ppt-tpl`, `viz_core`/`editorial_viz` layering, and single-step vs long-horizon workflow separation).
+- **Universal SHA-256 `data_signature` Contracts & Zero Silent Swallows**: Extended `data_signature` to all 8 data-consuming `stat_suite.py` subcommands (`compare2`, `paired`, `anova`, `rm-anova`, `corr`, `crosstab`, `regress`, `logistic`); wired SHA-256 mismatch blocking into `plot_cli.py forest --regress-json --csv` and `grouped-bar --stats`; replaced `_rm_anova_core`'s silent `except Exception: pass` with explicit `posthoc_warning`.
+- **Dead Code & Orphan Cleanup**: Removed unused `parseInlineContent` and mojibake separator comments in `new_doc.js`, removed 2 unreferenced orphan scripts (`profile_data.py`, `inspect_template_format.py`), and synced `viz-shared/visual_taste.md` (`8 → 12` CLI charts).
+- **Modularized Test Suite + Peripheral Coverage (40 → 44 Tests)**: Split the 1,715-line single-file test module into domain-organized modules (`tests/test_stat.py`, `tests/test_viz.py`, `tests/test_office.py`, `tests/test_math.py`) and added direct unit tests for `assumption_checks.py`, `office-ppt-free/scripts/pptx_build.py`, `math-shared/tools/latex/scripts/latex_paper.py`, and universal SHA-256 `forest`/`grouped-bar` mismatch blocking.
+
 ## [v3.2.0] — 2027-01-02
 ### Architecture, Advanced Stats & Blind-Spot Testing
 - **Zero Nested `SKILL.md` in Shared Libraries**: Renamed `skills/math-shared/tools/{latex,paper_search}/SKILL.md` to `GUIDE.md`, repaired 2 relative doc links, and added explicit architecture rationale notes (`equations.py` reserved for Pandoc LaTeX→Word conversion; single-file zero-install CLI scripts; on-demand `math-shared/assets/`).

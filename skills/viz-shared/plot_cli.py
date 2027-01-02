@@ -955,6 +955,24 @@ def cmd_forest(args) -> Dict:
             raise SystemExit(f"forest --regress-json 需要 stat_suite.py regress 导出的 JSON，当前 command={rj.get('command')!r}")
         if not rj.get("inferable", True):
             raise SystemExit(f"forest --regress-json 传入的回归结果不可推断（inferable=False: {rj.get('reason', '退化模型')}），无法绘制置信区间森林图")
+        # If --csv is also passed, verify SHA-256 data_signature against the live CSV to prevent stale JSON mismatch
+        if args.csv and isinstance(rj.get("data_signature"), dict) and rj["data_signature"].get("sha256"):
+            sig = rj["data_signature"]
+            sig_cols = sig.get("columns") or ([rj.get("y_col")] + list(rj.get("x_cols", [])))
+            df_chk = _load_table(Path(args.csv), args.sheet)[sig_cols].copy()
+            for sc in sig_cols:
+                df_chk[sc] = pd.to_numeric(df_chk[sc], errors="coerce").replace([np.inf, -np.inf], np.nan)
+            df_chk = df_chk.dropna()
+            rows_chk = sorted("\t".join(f"{float(v):.12g}" for v in rec) for rec in df_chk[sig_cols].itertuples(index=False, name=None))
+            h_chk = hashlib.sha256()
+            h_chk.update(("\0".join(str(c) for c in sig_cols) + f"\0{len(rows_chk)}\n").encode("utf-8"))
+            for ln in rows_chk:
+                h_chk.update((ln + "\n").encode("utf-8"))
+            if h_chk.hexdigest() != sig["sha256"]:
+                raise SystemExit(
+                    f"[STAT_DATA_MISMATCH] forest --regress-json 与 --csv 数据内容指纹 SHA-256 不一致："
+                    f"stats={sig['sha256'][:12]} vs csv={h_chk.hexdigest()[:12]}，请重新运行 stat_suite.py regress --json-out。"
+                )
         rows = [c for c in rj.get("coefficients", []) if args.include_const or c.get("name") != "const"]
         ci_key = "hc3_ci95" if args.se_type == "hc3" else "ols_ci95"
         p_key = "hc3_p" if args.se_type == "hc3" else "ols_p"
@@ -1168,6 +1186,19 @@ def cmd_grouped_bar(args) -> Dict:
     if len(df) < 1:
         raise SystemExit("grouped-bar 无有效数据")
 
+    stat_badge = None
+    if getattr(args, "stats", None):
+        sj = json.loads(Path(args.stats).read_text(encoding="utf-8"))
+        _verify_stats_matches_csv(sj, df, args.x, args.value)
+        if sj.get("command") == "anova":
+            wa = sj.get("welch_anova", {})
+            if wa.get("inferable"):
+                stat_badge = f"Welch ANOVA F({wa['ddof1']:.0f}, {wa['ddof2']:.1f}) = {wa['F']:.2f}, {_fmt_p_short(wa['p_value'])}"
+        elif sj.get("command") == "compare2":
+            wt = sj.get("welch_t", {})
+            if wt.get("inferable"):
+                stat_badge = f"Welch t({wt['dof']:.1f}) = {wt['t']:+.2f}, {_fmt_p_short(wt['p_value'])}"
+
     ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.2)
     C, tok = ctx["colors"], ctx["tokens"]
 
@@ -1246,7 +1277,9 @@ def cmd_grouped_bar(args) -> Dict:
     if args.hue:
         ax.legend(loc="upper right", frameon=False, fontsize=8.4)
     if args.title:
-        ax.set_title(args.title, loc="left", fontweight="bold", pad=10)
+        ax.set_title(args.title, loc="left", fontweight="bold", pad=18 if stat_badge else 10)
+    if stat_badge:
+        ax.text(0.0, 1.02, stat_badge, transform=ax.transAxes, fontsize=8.2, color=tok["ink_secondary"], ha="left", va="bottom")
     fig.tight_layout()
 
     report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
@@ -1358,11 +1391,12 @@ def main() -> None:
     p11.add_argument("--stats", default=None, help="可选：stat_suite.py paired --json-out 导出的 JSON")
     p11.add_argument("--xlabel", default=None)
 
-    p12 = sub.add_parser("grouped-bar", help="分组误差棒柱状图（均值 ± 95% CI/SD/SE，严格零基线）")
+    p12 = sub.add_parser("grouped-bar", help="分组误差棒柱状图（均值 ± 95% CI/SD/SE，严格零基线，支持 --stats anova.json 指纹核验）")
     _add_common(p12)
     p12.add_argument("--x", required=True)
     p12.add_argument("--value", required=True)
     p12.add_argument("--hue", default=None)
+    p12.add_argument("--stats", default=None, help="可选：stat_suite.py anova/compare2 --json-out 导出的 JSON")
     p12.add_argument("--err", choices=("ci95", "sd", "se"), default="ci95")
     p12.add_argument("--ylabel", default=None)
 
