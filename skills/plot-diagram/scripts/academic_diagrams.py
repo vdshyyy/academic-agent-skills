@@ -31,6 +31,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -1033,6 +1034,34 @@ BUILDERS = {
 }
 
 
+def _build_chrome_cmd(
+    chrome: str,
+    png_path: Path,
+    html_path: Path,
+    win_w: int,
+    win_h: int,
+    dpr: int,
+    platform_str: Optional[str] = None,
+) -> List[str]:
+    plat = platform_str if platform_str is not None else sys.platform
+    cmd = [
+        chrome,
+        "--headless=new",
+        "--disable-gpu",
+        "--hide-scrollbars",
+    ]
+    if plat.startswith("linux"):
+        cmd.extend(["--no-sandbox", "--disable-dev-shm-usage"])
+    cmd.extend([
+        f"--force-device-scale-factor={dpr}",
+        f"--window-size={win_w},{win_h}",
+        "--virtual-time-budget=1500",
+        f"--screenshot={str(png_path.resolve())}",
+        html_path.resolve().as_uri(),
+    ])
+    return cmd
+
+
 def render_diagram(spec: Dict[str, Any], out_stem: Path, dpr: int = 3, preset: str = "paper") -> Dict[str, Any]:
     dtype = spec.get("type", "").strip()
     if dtype not in BUILDERS:
@@ -1050,17 +1079,7 @@ def render_diagram(spec: Dict[str, Any], out_stem: Path, dpr: int = 3, preset: s
     chrome = find_chrome()
     win_w = max(w_hint + 120, 1080)
     win_h = max(h_hint + 320, 1400)
-    cmd = [
-        chrome,
-        "--headless=new",
-        "--disable-gpu",
-        "--hide-scrollbars",
-        f"--force-device-scale-factor={dpr}",
-        f"--window-size={win_w},{win_h}",
-        "--virtual-time-budget=1500",
-        f"--screenshot={str(png_path.resolve())}",
-        html_path.resolve().as_uri(),
-    ]
+    cmd = _build_chrome_cmd(chrome, png_path, html_path, win_w, win_h, dpr)
     res = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
     if res.returncode != 0 or not png_path.is_file():
         raise RuntimeError(f"Headless capture failed for {html_path}: {res.stderr.strip()}")

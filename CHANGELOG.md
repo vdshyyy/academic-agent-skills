@@ -2,6 +2,17 @@
 
 All notable changes to `vdshyyy/academic-workbench-skills` are documented here.
 
+## [v3.3.0] — 2027-01-02
+### Focused 15+2 Academic Workbench (Stat · Viz · Word · Math) & Precision Bug Fixes
+- **Focused Product Scope (`17+2 → 15+2`)**: Removed `office-ppt-tpl` and `office-ppt-free` (plus `python-pptx` dependency) to focus the open-source suite 100% on its strongest MIT-clean, zero-gap academic core: **Statistical Analysis + Publication Visualization + Native OMML Chinese Word Thesis + Mathematical Modeling**. Updated `install_skills.py`, `doctor.py`, `requirements.txt`, `THIRD_PARTY_NOTICES.md`, 5-stage `examples/quick_demo`, and regenerated `docs/previews/architecture_15plus2.png`.
+- **Transparent Scope & Trade-offs**: Expanded [`docs/DESIGN_TRADEOFFS.md`](docs/DESIGN_TRADEOFFS.md) and `README.md` to explicitly document in-repo preview gallery trade-offs (zero dead image links + `--depth=1` fast clone) and Chinese-academic / Windows-native Word COM primary focus (with LibreOffice fallback and `math-shared` LaTeX track for English papers).
+- **4 Targeted Edge-Case Fixes**:
+  1. `skills/stat-clean/scripts/leakage_audit.py`: Fixed `"tr"` substring false positives (e.g., `control`/`extra`/`strict` splits misclassified as training sets) via word-boundary regexes.
+  2. `skills/plot-diagram/scripts/academic_diagrams.py`: Added Linux headless Chromium `--no-sandbox` & `--disable-dev-shm-usage` automatic flags for Docker/CI container compatibility.
+  3. `skills/office-word/scripts/new_doc.js`: Stopped rewriting `*` to `^*` inside explicit `$...$` math (preventing `$f^*(x)$` → `f^^*(x)` and preserving `$a * b$`), and tightened `[n]` citation superscript matching so array indices (`a[1]`), zero-based brackets (`[0, 1]`), and interval prose (`区间[1,2]`) stay plain text.
+  4. `skills/math-reviewer/scripts/audit_paper.py` & `skills/math-coder/SKILL.md`: Removed legitimate statistical phrase `"显著提升"` from `AIGC_PHRASES_ZH` and completed `Do NOT use for` boundary on `math-coder` (15/15 active skills 100% mutually exclusive).
+- **Regression Coverage (44 Domain Tests)**: Replaced the 4 removed PPT tests with 4 targeted regression tests covering all `v3.3.0` bug fixes and 15/15 skill mutual-exclusion enforcement.
+
 ## [v3.2.1] — 2027-01-02
 ### Design Rationale, Universal SHA-256 Contracts & Modularized Test Suite
 - **Architecture Trade-offs Documentation**: Added [`docs/DESIGN_TRADEOFFS.md`](docs/DESIGN_TRADEOFFS.md) (linked from `README.md`) transparently documenting our 5 intentional Agent Skills design choices (single-file zero-install CLIs, multi-engine academic quality stack with `--profile` decoupling, MIT-clean `office-ppt-tpl`, `viz_core`/`editorial_viz` layering, and single-step vs long-horizon workflow separation).

@@ -39,8 +39,6 @@ PROFILES: Dict[str, List[str]] = {
         "plot-wolfram",
         "plot-inspector",
         "office-word",
-        "office-ppt-tpl",
-        "office-ppt-free",
         "math-modeler",
         "math-coder",
         "math-writer",
@@ -61,8 +59,6 @@ PROFILES: Dict[str, List[str]] = {
     "office": [
         "viz-shared",
         "office-word",
-        "office-ppt-tpl",
-        "office-ppt-free",
         "plot-inspector",
     ],
     "math": [

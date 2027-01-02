@@ -860,5 +860,34 @@ class TestStatSkills(unittest.TestCase):
             self.assertIn("posthoc_warning", j_rm)
 
 
+    def test_v330_leakage_audit_tr_word_boundary(self):
+        """v3.3.0: leakage_audit.py must NOT misclassify 'control'/'extra'/'strict' as train via 'tr' substring."""
+        import pandas as pd
+        la = str(REPO_ROOT / "skills/stat-clean/scripts/leakage_audit.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            # 'control' split strictly AFTER 'test' split must NOT trigger false reverse time-travel
+            p_fp = td / "fp.csv"
+            pd.DataFrame({
+                "split": ["test", "test", "control", "control", "extra", "extra"],
+                "dt": ["2025-01-01", "2025-01-02", "2025-06-01", "2025-06-02", "2025-08-01", "2025-08-02"],
+            }).to_csv(p_fp, index=False)
+            out_fp = td / "fp_rep.md"
+            r_fp = subprocess.run([sys.executable, la, str(p_fp), "--split-col", "split", "--time-col", "dt", "--out", str(out_fp)], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r_fp.returncode, 0, r_fp.stderr)
+            self.assertNotIn("反向时间穿越", out_fp.read_text(encoding="utf-8"))
+
+            # Real 'tr_1' split strictly AFTER 'val_1' MUST still trigger reverse time-travel
+            p_tp = td / "tp.csv"
+            pd.DataFrame({
+                "split": ["val_1", "val_1", "tr_1", "tr_1"],
+                "dt": ["2025-01-01", "2025-01-02", "2025-06-01", "2025-06-02"],
+            }).to_csv(p_tp, index=False)
+            out_tp = td / "tp_rep.md"
+            r_tp = subprocess.run([sys.executable, la, str(p_tp), "--split-col", "split", "--time-col", "dt", "--out", str(out_tp)], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r_tp.returncode, 0, r_tp.stderr)
+            self.assertIn("反向时间穿越", out_tp.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

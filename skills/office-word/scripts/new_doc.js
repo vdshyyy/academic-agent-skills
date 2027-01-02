@@ -126,19 +126,23 @@ const UNICODE_TO_LATEX = {
   '·': '\\cdot', '…': '\\ldots', '⋯': '\\cdots',
   '′': "'", '″': "''",
   '⟨': '\\langle', '⟩': '\\rangle',
-  // Superscript letter (for π*, Q*, etc.)
-  '*': '^*',
 };
 
 /**
- * Convert text with Unicode math symbols to LaTeX format
+ * Convert text with Unicode math symbols to LaTeX format.
+ * Only converts bare '*' to '^*' for unescaped Unicode math tokens (convertBareStar=true),
+ * never inside explicit $...$ LaTeX where '*' may be multiplication or already superscripted ($f^*(x)$).
  * @param {string} text - Text with Unicode math symbols
+ * @param {boolean} [convertBareStar=false] - Convert standalone '*' to '^*'
  * @returns {string} LaTeX formatted text
  */
-function unicodeToLatex(text) {
+function unicodeToLatex(text, convertBareStar = false) {
   let result = text;
   for (const [unicode, latex] of Object.entries(UNICODE_TO_LATEX)) {
     result = result.split(unicode).join(latex);
+  }
+  if (convertBareStar) {
+    result = result.replace(/(?<!\^)\*/g, '^*');
   }
   return result;
 }
@@ -177,7 +181,7 @@ function containsMath(text) {
  * ISSUE 8 FIX: Detect if text contains citation [n] format
  */
 function containsCitation(text) {
-  return /\[\d+(?:[,\-–]\s*\d+)*\]/.test(text);
+  return /(?<!区间)(?<!区间 )(?<!范围)(?<!范围 )(?<![A-Za-z0-9_)\]∈=<>+\-*/])\[[1-9]\d*(?:[,\-–]\s*[1-9]\d*)*\](?!\s*[=\[])/.test(text);
 }
 
 function containsBoldOrCode(text) {
@@ -200,7 +204,7 @@ function parseInlineContentWithCitations(text, defaultBold = false) {
   // 4. Citations [n] or [1,2] / [1-3] -> superscript
   // 5. $...$ explicit LaTeX -> native Word OMML Math (currency spans kept as plain text)
   // 6..10. Bare Unicode math tokens
-  const combinedPattern = /\*\*([^*]+)\*\*|`([^`]+)`|(?<!\*)\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\*)|(\[\d+(?:[,\-–]\s*\d+)*\])|\$([^$]+)\$|([A-Z][₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ]+\*?\s*\([^)]+\))|([A-Z]\s*\([^)]*[αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ][^)]*\))|([αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ][₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ]*\*?)|([A-Za-z][₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ]+\*?)|([A-Z]\*)/g;
+  const combinedPattern = /\*\*([^*]+)\*\*|`([^`]+)`|(?<!\*)\*(?!\s)([^*\n]+?)(?<!\s)\*(?!\*)|(?<!区间)(?<!区间 )(?<!范围)(?<!范围 )(?<![A-Za-z0-9_)\]∈=<>+\-*/])(\[[1-9]\d*(?:[,\-–]\s*[1-9]\d*)*\])(?!\s*[=\[])|\$([^$]+)\$|([A-Z][₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ]+\*?\s*\([^)]+\))|([A-Z]\s*\([^)]*[αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ][^)]*\))|([αβγδεζηθικλμνξπρστυφχψωΓΔΘΛΞΠΣΦΨΩ][₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ]*\*?)|([A-Za-z][₀₁₂₃₄₅₆₇₈₉ₙₓᵢₜₛ⁰¹²³⁴⁵⁶⁷⁸⁹ⁿⁱ]+\*?)|([A-Z]\*)/g;
 
   let lastIndex = 0;
   let match;
@@ -253,13 +257,13 @@ function parseInlineContentWithCitations(text, defaultBold = false) {
         lastIndex = match.index + 1;
         continue;
       }
-      const latex = unicodeToLatex(match[5]);
+      const latex = unicodeToLatex(match[5], false);
       children.push(renderLatexToMath(latex, false, match[5], 'inline'));
     } else {
       // Bare Unicode math content
       const mathContent = match[6] || match[7] || match[8] || match[9] || match[10];
       if (mathContent) {
-        const latex = unicodeToLatex(mathContent);
+        const latex = unicodeToLatex(mathContent, true);
         children.push(renderLatexToMath(latex, false, mathContent, 'inline'));
       }
     }

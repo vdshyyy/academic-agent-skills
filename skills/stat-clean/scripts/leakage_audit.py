@@ -14,6 +14,7 @@ leakage_audit.py — 机器学习训练/测试切分防泄漏核验工具（吸�
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 from typing import List
@@ -98,11 +99,14 @@ def audit_split_leakage(
                         L.append(f"\n- ⚠️ **时间区间重叠**：`{a}` [{lo_a.date()} ~ {hi_a.date()}] 与 `{b}` [{lo_b.date()} ~ {hi_b.date()}] 存在时间交叠（若是预测未来任务，请改用时间切分 `TimeSeriesSplit`！）")
                     else:
                         # Detect reverse time-travel (e.g., train split strictly AFTER val/test split)
+                        # Use word-boundary tokens so splits like 'control'/'extra'/'strict' never match 'tr'
                         al, bl = a.lower(), b.lower()
-                        a_is_train = any(k in al for k in ("train", "tr"))
-                        b_is_train = any(k in bl for k in ("train", "tr"))
-                        a_is_eval = any(k in al for k in ("test", "val", "dev", "eval"))
-                        b_is_eval = any(k in bl for k in ("test", "val", "dev", "eval"))
+                        _train_re = re.compile(r"(?:^|[^a-z])(train|training|tr)(?:[^a-z]|$)")
+                        _eval_re = re.compile(r"(?:^|[^a-z])(test|testing|val|valid|validation|dev|eval|evaluation)(?:[^a-z]|$)")
+                        a_is_train = bool(_train_re.search(al))
+                        b_is_train = bool(_train_re.search(bl))
+                        a_is_eval = bool(_eval_re.search(al))
+                        b_is_eval = bool(_eval_re.search(bl))
                         if (a_is_train and b_is_eval and lo_a > hi_b) or (b_is_train and a_is_eval and lo_b > hi_a):
                             risks += 1
                             tr_n, tr_r = (a, ranges[a]) if a_is_train else (b, ranges[b])

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Single-Dataset End-to-End Reproducible Demo for academic-workbench-skills (up to 6 full stages).
+Single-Dataset End-to-End Reproducible Demo for academic-workbench-skills (5 full stages).
 
-Exercises 6 core skills on ONE shared dataset with strict structured handoff (default seed=42):
+Exercises 5 core skills on ONE shared dataset with strict structured handoff (default seed=42):
   0. Generate ONE synthetic dirty CSV (`raw_experiment.csv`) with sentinel -999,
      whitespace-split categories, exact duplicates, and load-dependent missingness.
   1. stat-clean     -> read-only profiling (`make_report.py`) + controllable cleaning
@@ -16,9 +16,6 @@ Exercises 6 core skills on ONE shared dataset with strict structured handoff (de
                        builds REAL `demo_paper.docx` via `new_doc.js` (native OMML math, three-line table,
                        embedded 300 DPI PNG), checks OOXML structure (`validate.py`) AND runs `audit_paper.py`
                        directly on the real `.docx` (verifying OMML > 0, 0 leaks, 4/4 frozen claims).
-  6. office-ppt-free -> (auto when python-pptx installed, mandatory with --require-office)
-                        builds REAL 3-slide `demo_slides.pptx` via `pptx_build.py` embedding the same chart
-                        and statistics, and verifies slide count, text, and picture integrity.
 
 Usage:
   python examples/quick_demo/run_demo.py [--seed 42] [--require-office]
@@ -100,9 +97,9 @@ def _build_consistency_clause(stat_json: dict) -> str:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Single-dataset end-to-end demo (4 core + 2 Office stages).")
+    ap = argparse.ArgumentParser(description="Single-dataset end-to-end demo (4 core + 1 Office Word stage).")
     ap.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed (default: 42)")
-    ap.add_argument("--require-office", action="store_true", help="Fail if Node/office-word or python-pptx is unavailable")
+    ap.add_argument("--require-office", action="store_true", help="Fail if Node/office-word is unavailable")
     args = ap.parse_args()
 
     t0 = time.perf_counter()
@@ -161,7 +158,7 @@ def main() -> None:
     df_clean = pd.read_csv(cleaned_csv)
     assert (df_clean["daily_cost_yuan"] == -999.0).sum() == 0
     assert sorted(df_clean["group"].dropna().unique().tolist()) == ["Control", "Optimized"]
-    print(f"[PASS] Stage 1/6 stat-clean      -> {cleaned_csv.relative_to(REPO_ROOT)} ({len(df_dirty)} -> {len(df_clean)} rows)")
+    print(f"[PASS] Stage 1/5 stat-clean      -> {cleaned_csv.relative_to(REPO_ROOT)} ({len(df_dirty)} -> {len(df_clean)} rows)")
 
     # ------------------------------------------------------------------
     # Stage 2: stat-test compare2 -> Markdown report + structured JSON
@@ -182,7 +179,7 @@ def main() -> None:
         "Stage 2 (stat-test compare2)",
     )
     stat_json = json.loads(stat_json_path.read_text(encoding="utf-8"))
-    print(f"[PASS] Stage 2/6 stat-test       -> {stat_json_path.relative_to(REPO_ROOT)}")
+    print(f"[PASS] Stage 2/5 stat-test       -> {stat_json_path.relative_to(REPO_ROOT)}")
 
     # ------------------------------------------------------------------
     # Stage 3: viz-shared/plot_cli.py directly on cleaned CSV + stat_result.json
@@ -209,7 +206,7 @@ def main() -> None:
     plot_rep = json.loads(res_plot.stdout.strip().splitlines()[-1])
     fig_png = Path(plot_rep["files"]["png"])
     assert fig_png.is_file() and plot_rep["qa"]["status"] == "PASS", f"Unexpected plot QA: {plot_rep}"
-    print(f"[PASS] Stage 3/6 plot_cli.py     -> {fig_png.relative_to(REPO_ROOT)} (QA: PASS, 0 FAIL, 0 WARN)")
+    print(f"[PASS] Stage 3/5 plot_cli.py     -> {fig_png.relative_to(REPO_ROOT)} (QA: PASS, 0 FAIL, 0 WARN)")
 
     # ------------------------------------------------------------------
     # Stage 4: math-reviewer frozen_numbers.json + mini_paper.md audit
@@ -289,7 +286,7 @@ def main() -> None:
         "Stage 4 (math-reviewer audit_paper on Markdown)",
     )
     assert "PASS" in res_audit_md.stdout, f"audit_paper(md) did not PASS:\n{res_audit_md.stdout}"
-    print("[PASS] Stage 4/6 math-reviewer   -> audit_paper.py PASS on mini_paper.md (4/4 frozen claims)")
+    print("[PASS] Stage 4/5 math-reviewer   -> audit_paper.py PASS on mini_paper.md (4/4 frozen claims)")
 
     # ------------------------------------------------------------------
     # Stage 5: office-word REAL .docx with native OMML math + validate + audit_paper.py
@@ -359,74 +356,11 @@ $$t = \\frac{{\\bar{{x}}_1 - \\bar{{x}}_2}}{{\\sqrt{{s_1^2 / n_1 + s_2^2 / n_2}}
         )
         assert "PASS" in res_audit_docx.stdout, f"audit_paper(docx) did not PASS:\n{res_audit_docx.stdout}"
         assert "OMML公式 0 个" not in res_audit_docx.stdout, f"Expected native OMML formulas in docx:\n{res_audit_docx.stdout}"
-        print(f"[PASS] Stage 5/6 office-word     -> {docx_out.relative_to(REPO_ROOT)} (native OMML + OOXML XSD + audit_paper PASS)")
+        print(f"[PASS] Stage 5/5 office-word     -> {docx_out.relative_to(REPO_ROOT)} (native OMML + OOXML XSD + audit_paper PASS)")
     elif args.require_office:
         raise SystemExit("[FAIL] Stage 5 requires Node.js and skills/office-word/node_modules (run `cd skills/office-word && npm install`)")
     else:
-        print("[SKIP] Stage 5/6 office-word     -> run `cd skills/office-word && npm install` to enable real .docx OMML verification")
-
-    # ------------------------------------------------------------------
-    # Stage 6: office-ppt-free REAL 3-slide .pptx + python-pptx verification
-    # ------------------------------------------------------------------
-    try:
-        from pptx import Presentation  # type: ignore
-        has_pptx = True
-    except ImportError:
-        has_pptx = False
-
-    if has_pptx:
-        spec_path = OUT_DIR / "demo_slides.json"
-        pptx_out = OUT_DIR / "demo_slides.pptx"
-        deck_spec = {
-            "theme": {"name": "vivid"},
-            "slides": [
-                {
-                    "kind": "cover",
-                    "kicker": "AUTOMATED REPRODUCIBLE DEMO",
-                    "title": "微网优化策略实证对比汇报",
-                    "subtitle": f"基于同一清洗数据集与结构化统计结果（seed={args.seed}）自动生成",
-                    "meta": "academic-workbench-skills · office-ppt-free",
-                },
-                {
-                    "kind": "stats",
-                    "kicker": "核心统计指标",
-                    "title": "两组日均购电成本实测结果",
-                    "stats": [
-                        {"value": f"{ctrl_mean:.2f}", "unit": "元", "label": f"对照组均价 (n={ctrl_meta['n']})"},
-                        {"value": f"{opt_mean:.2f}", "unit": "元", "label": f"优化策略均价 (n={opt_meta['n']})"},
-                        {"value": f"{saving_pct:.2f}%", "unit": "", "label": f"相对降幅 (d={d_val:+.2f})"},
-                    ],
-                    "callout": chart_title,
-                },
-                {
-                    "kind": "canvas",
-                    "kicker": "分布可视化",
-                    "title": "清洗后两组日均成本分布对比",
-                    "items": [
-                        {"type": "image", "path": str(fig_png), "box": [40, 10, 880, 340], "fit": "contain"},
-                    ],
-                    "callout": f"数据来源：stat_result.json（seed={args.seed}）",
-                },
-            ],
-        }
-        spec_path.write_text(json.dumps(deck_spec, ensure_ascii=False, indent=2), encoding="utf-8")
-        _run(
-            [sys.executable, str(SKILLS / "office-ppt-free/scripts/pptx_build.py"), str(spec_path), str(pptx_out)],
-            "Stage 6 (office-ppt-free pptx_build.py -> REAL .pptx)",
-        )
-        prs = Presentation(str(pptx_out))
-        assert len(prs.slides) == 3, f"Expected 3 slides, got {len(prs.slides)}"
-        all_slide_text = "\n".join(
-            sh.text for sl in prs.slides for sh in sl.shapes if getattr(sh, "has_text_frame", False)
-        )
-        assert f"{ctrl_mean:.2f}" in all_slide_text and f"{opt_mean:.2f}" in all_slide_text
-        pic_count = sum(1 for sh in prs.slides[2].shapes if sh.shape_type == 13)  # MSO_SHAPE_TYPE.PICTURE == 13
-        assert pic_count >= 1, "Expected embedded chart image on slide 3"
-        print(f"[PASS] Stage 6/6 office-ppt-free -> {pptx_out.relative_to(REPO_ROOT)} (3 slides + embedded figure verified)")
-    elif args.require_office:
-        raise SystemExit("[FAIL] Stage 6 requires `python-pptx` (`pip install python-pptx`)")
-    else:
-        print("[SKIP] Stage 6/6 office-ppt-free -> install `python-pptx` to enable real .pptx verification")
+        print("[SKIP] Stage 5/5 office-word     -> run `cd skills/office-word && npm install` to enable real .docx OMML verification")
 
     elapsed = time.perf_counter() - t0
     print(f"\n=== ALL ACTIVE STAGES PASSED VIA STRUCTURED HANDOFF IN {elapsed:.2f}s (seed={args.seed}) ===")

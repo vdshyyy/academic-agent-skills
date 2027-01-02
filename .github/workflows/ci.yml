@@ -124,14 +124,14 @@ jobs:
       - name: Install core scientific, plotting & Office test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install numpy pandas scipy statsmodels pingouin matplotlib pillow scikit-learn networkx python-pptx python-docx openpyxl lxml defusedxml
+          pip install numpy pandas scipy statsmodels pingouin matplotlib pillow scikit-learn networkx python-docx openpyxl lxml defusedxml
           (cd skills/office-word && npm install --no-audit --no-fund)
 
       - name: Run core behavioral & statistical-oracle unit tests
         run: |
           python -m unittest discover -s tests -v
 
-      - name: Run 6-stage single-dataset E2E demo with real Word OMML & PPTX (2 seeds)
+      - name: Run 5-stage single-dataset E2E demo with real Word OMML (2 seeds)
         run: |
           python examples/quick_demo/run_demo.py --seed 42 --require-office
           python - <<'PY'

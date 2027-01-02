@@ -433,5 +433,15 @@ class TestVizSkills(unittest.TestCase):
             self.assertIn("STAT_DATA_MISMATCH", bad_g.stderr)
 
 
+    def test_v330_academic_diagrams_linux_no_sandbox_guard(self):
+        """v3.3.0: academic_diagrams._build_chrome_cmd appends --no-sandbox on Linux containers only."""
+        ad = _load_module("academic_diagrams_v330", "skills/plot-diagram/scripts/academic_diagrams.py")
+        cmd_linux = ad._build_chrome_cmd("chromium", Path("out.png"), Path("in.html"), 1200, 1400, 3, platform_str="linux")
+        self.assertIn("--no-sandbox", cmd_linux)
+        self.assertIn("--disable-dev-shm-usage", cmd_linux)
+        cmd_win = ad._build_chrome_cmd("chrome.exe", Path("out.png"), Path("in.html"), 1200, 1400, 3, platform_str="win32")
+        self.assertNotIn("--no-sandbox", cmd_win)
+
+
 if __name__ == "__main__":
     unittest.main()

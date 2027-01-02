@@ -36,7 +36,3 @@
   3. `causal_dag`（纯理论因果 DAG / PGM / 状态空间图）
   4. `step_timeline`（2–5 步极简步骤卡片）
   5. `pseudocode`（学术三线伪代码框）
-
-## 4. 演示文稿风格偏好
-- 标题克制直白，不加生硬编号、不喊口号、不编造细节。
-- 现成精美 `.pptx` 无损套版优先 `office-ppt-tpl`；代码 + 结果图定制答辩优先 `office-ppt-free`。

@@ -1,6 +1,6 @@
 ---
 name: plot-inspector
-description: 独立只读视觉审美检察员：对统计科研图、Word 渲染页与 PPT 页 PNG 执行多模态读图终检，对照 visual_taste.md 与 9 条视觉 P0 红线（仅拦截真 P0、最多打回 1 轮防烧额度）。Invoke when 需要「审图」「视觉终检」「检查图表遮挡/排版」。Do NOT use for 写绘图脚本（plot-*）、改 Word/PPT 源文件（office-*）或数模全篇审计（math-reviewer）。
+description: 独立只读视觉审美检察员：对统计科研图、学术框架图与 Word 渲染页 PNG 执行多模态读图终检，对照 visual_taste.md 与 9 条视觉 P0 红线（仅拦截真 P0、最多打回 1 轮防烧额度）。Invoke when 需要「审图」「视觉终检」「检查图表遮挡/排版」。Do NOT use for 写绘图脚本（plot-*）、改 Word 源文件（office-word）或数模全篇审计（math-reviewer）。
 ---
 
 # Plot Inspector（通用视觉审美检察员）
@@ -11,7 +11,6 @@ description: 独立只读视觉审美检察员：对统计科研图、Word 渲�
 
 1. **统计科研图 / 学术流程图 PNG**（`plot-editorial` / `plot-sci` / `plot-ml` / `plot-multivar` / `plot-network` / `plot-diagram` / `plot-wolfram` 等产出）
 2. **Word 渲染整页 PNG**（如 `office-word/scripts/word_render.py` 导出的 `_qa_pages/page_*.png`）
-3. **PPT 页面渲染 PNG**（`office-ppt-tpl` / `office-ppt-free` 导出页）
 
 ## 二、审校基线（只读核对）
 

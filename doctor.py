@@ -46,7 +46,7 @@ def _check_windows_office_com() -> Tuple[bool, str]:
         return False, "cscript not found"
     # Lightweight registry probe via reg (avoids launching Word UI)
     found = []
-    for name, progid in (("Word", "Word.Application"), ("PowerPoint", "PowerPoint.Application")):
+    for name, progid in (("Word", "Word.Application"),):
         ok, _ = _cmd_version(["reg", "query", f"HKCR\\{progid}"], timeout=5)
         if ok:
             found.append(name)
@@ -117,7 +117,6 @@ def run_checks() -> Dict[str, Any]:
         ("PIL", "pillow"),
         ("fitz", "pymupdf"),
         ("docx", "python-docx"),
-        ("pptx", "python-pptx"),
         ("lxml", "lxml"),
         ("defusedxml", "defusedxml"),
         ("openpyxl", "openpyxl"),
@@ -170,16 +169,16 @@ def run_checks() -> Dict[str, Any]:
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
     lo_ok = bool(soffice)
     if com_ok:
-        add("Renderer", "Word/PPT PDF renderer", "OK", f"Windows Native {com_detail}")
+        add("Renderer", "Word PDF renderer", "OK", f"Windows Native {com_detail}")
     elif lo_ok:
-        add("Renderer", "Word/PPT PDF renderer", "OK", f"LibreOffice fallback ({Path(soffice).name})")
+        add("Renderer", "Word PDF renderer", "OK", f"LibreOffice fallback ({Path(soffice).name})")
     else:
         add(
             "Renderer",
-            "Word/PPT PDF renderer",
+            "Word PDF renderer",
             "WARN",
-            "neither Microsoft Office COM nor LibreOffice (soffice) found",
-            "Install Microsoft Office (Windows) or LibreOffice (`soffice`) for DOCX/PPTX visual QA rendering",
+            "neither Microsoft Word COM nor LibreOffice (soffice) found",
+            "Install Microsoft Word (Windows) or LibreOffice (`soffice`) for DOCX visual QA rendering",
         )
 
     # 6. Headless browser for plot-diagram
