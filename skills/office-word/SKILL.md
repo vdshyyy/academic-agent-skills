@@ -29,9 +29,9 @@ license: MIT
 
 ### 路径 A：从零写中文课程报告 / 学术论文（最推荐，零代码污染）
 1. 在用户工作区写标准 Markdown（支持 `# 标题`、`## 摘要`、`关键词：`、`## 一、...` / `### 1.1 ...`、`**加粗**`、`` `代码` ``、上标引用 `[1]`、行内 `$...$`、单行或多行 `$$ ... \tag{1} $$`、**标准 Markdown 管道表格 `| 列1 | 列2 |`** 自动转国标三线表、`` ![图注](相对路径.png) `` 自动居中插图并绑定下方 `图 X-Y ...` 防分页、`## 参考文献` 下 `[1] ...` GB/T 7714 列表）。
-2. 一行命令行直出规范 `.docx`（A4、2.5 cm 页边距、宋体小四正文、黑体标题、Cambria Math 英数、三线表、原生 OMML 公式、自动目录）：
+2. 一行命令行直出规范 `.docx`（A4、2.5 cm 页边距、宋体小四正文、黑体标题、Cambria Math 英数、三线表、原生 OMML 公式、自动目录；短篇课程报告可加 `--no-toc` 跳过独立目录页，纵向框架图自动放宽至 ~16.9 cm 防压糊）：
    ```powershell
-   node "$S\scripts\new_doc.js" "工作区\report.md" "工作区\report.docx"
+   node "$S\scripts\new_doc.js" "工作区\report.md" "工作区\report.docx" [--no-toc] [--no-chapter-breaks]
    ```
 3. 若需要高度定制的复杂版式（多栏、横屏页、封面页、复杂合并单元格），在用户工作区新建自己的 `.js`（通过 `require(path.join(SKILL_DIR, 'node_modules/docx'))` 复用依赖），参考 `references/docx_js_guide.md`。
 

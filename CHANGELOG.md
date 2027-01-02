@@ -2,6 +2,14 @@
 
 All notable changes to `vdshyyy/academic-workbench-skills` are documented here.
 
+## [v3.3.1] — 2027-01-02
+### Target-Audience Clarity & Final Ergonomics Polish
+- **Sharpened Target Audience Positioning**: Explicitly anchored `README.md` and GitHub repository metadata on our sweet-spot audience — **Chinese university STEM / economics / statistics students & daily researchers** delivering coursework empirical papers, CUMCM mathematical modeling, and thesis sections (with clear guidance for partial `--profile stat-viz` installs).
+- **`office-word/scripts/new_doc.js` Ergonomics**:
+  - Added `--no-toc` flag so short 3–5 page coursework reports don't get an unwanted standalone Table of Contents page.
+  - Raised portrait/tall figure `maxHeight` from `400 px` (~10.6 cm) to `640 px` (~16.9 cm) when `height > width * 0.9` (landscape `440 px`), aligning `new_doc.js` with `plot-diagram`'s A4 print-legibility rules.
+- **Doc & Visual Polish (45 Domain Tests)**: Synced removal of `"显著提升"` in `math-reviewer/SKILL.md` and `math-writer/references/去AI味与美赛规范.md`, cleaned `plot-editorial` description, eliminated single-character line wraps in `docs/previews/architecture_15plus2.png`, and added a regression test for `--no-toc` + portrait diagram height preservation (`44 → 45` tests).
+
 ## [v3.3.0] — 2027-01-02
 ### Focused 15+2 Academic Workbench (Stat · Viz · Word · Math) & Precision Bug Fixes
 - **Focused Product Scope (`17+2 → 15+2`)**: Removed `office-ppt-tpl` and `office-ppt-free` (plus `python-pptx` dependency) to focus the open-source suite 100% on its strongest MIT-clean, zero-gap academic core: **Statistical Analysis + Publication Visualization + Native OMML Chinese Word Thesis + Mathematical Modeling**. Updated `install_skills.py`, `doctor.py`, `requirements.txt`, `THIRD_PARTY_NOTICES.md`, 5-stage `examples/quick_demo`, and regenerated `docs/previews/architecture_15plus2.png`.

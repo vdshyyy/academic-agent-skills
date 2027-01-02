@@ -1,13 +1,14 @@
 # Academic Workbench Skills (`academic-workbench-skills`)
 
-一套面向**中文高校课程论文、毕业设计、数学建模与科研日常**的**人机协同（Human-in-the-Loop）学术工作台技能套件**——聚焦 **「统计分析 · 科研绘图 · 原生 OMML Word 论文 · 数学建模」** 四大核心环节，共 **15 个活跃 Skill + 2 个静默共享库**，遵循开放 [Agent Skills](https://agentskills.io/) 标准（`SKILL.md`），兼容 **Antigravity、Claude Code、Codex、Cursor** 等主流 Agent。
+专为**中文高校理工 / 经管 / 统计类本科生、研究生与日常科研工作者**打造的**人机协同（Human-in-the-Loop）中文学术工作台**——聚焦 **「统计分析 · 出版级科研绘图 · 中文原生 OMML Word 论文 · 数学建模」** 四大刚需核心，共 **15 个活跃 Skill + 2 个静默共享库**，遵循开放 [Agent Skills](https://agentskills.io/) 标准（`SKILL.md`），兼容 **Antigravity、Claude Code、Codex、Cursor** 等主流 Agent。
 
-> **核心理念**：人负责把控选题思路、数学模型与学术判断；确定性脚本负责兜底脏表体检清洗、统计诊断、高审美论文绘图、中文原生 Word OMML 排版与数值一致性核对——把最容易让 AI 静默翻车的工程脏活锁进代码护栏里。
+> **核心理念**：你负责选题思路、数学模型与学术判断；确定性脚本负责兜底脏表清洗、统计诊断、高审美论文出图、中文原生 Word OMML 排版与数值一致性核对——把写课程论文、数模竞赛和毕设时最容易让 AI 静默翻车的脏活全部锁进代码护栏里。
 
-- **开箱核心优势**：**面向中文科研场景与 Windows 原生 Word COM 深度打磨**（原生可编辑 Word OMML 公式、GB/T 7714 文献、中文三线表、中文字体防缺字；macOS/Linux 自动走 LibreOffice 兜底；英文论文可走 `math-shared` LaTeX 链路）· 54 套离线科研绘图模板 + **12 类真数据一行出图 CLI** · **9 大统计推断子命令**（含二分类 Logistic 回归与重复测量 ANOVA）+ 跨模块 SHA-256 数据指纹防错配 · Ubuntu + Windows 双平台 CI（44 项分域单元与统计真值反例单测、54 套模板冒烟、5 阶段真 `.docx` 闭环 + 完整 PDE 动边界数模零版权一键复现工程）。
-- **定位与非目标（Scope & Non-Goals）**：
-  - ✅ **最适合**：中文课程论文/实验报告、毕业论文辅助、数学建模训练与工程复现、高质量科研绘图与中文 Word 原生学术排版；
-  - ⚠️ **不是什么**：本套件是**人机协同效率工具箱**，**并非**“无人工复核的自动科研系统”，也不追求大而全的英文 Word / PPT 全家桶（仓库保持 100% 纯 MIT 零残缺开箱可用；正式期刊投稿或复杂实证研究请务必结合领域知识人工把关）。
+- **精准适用人群与甜区（Who This Is Built For）**：
+  - 🎯 **最爽核心群体（甜区直达）**：**中文高校理工 / 经管 / 统计类同学与科研日常**——需要稳稳交付**统计严谨、图表够好看、Word 公式不崩、全文数字前后不打架**的**课程实证论文 / 实验报告、数学建模竞赛（CUMCM）与毕业论文核心章节**；
+  - 🧩 **灵活单用**：如果你的学校有特殊 Word 母版或主写英文期刊投稿，强烈建议按 `--profile stat-viz` 单装统计与绘图套件（零 Word/Node 负担），英文论文另可用 `math-shared` LaTeX 链路；
+  - ⚠️ **非目标（Non-Goals）**：本套件是**人机协同效率与防翻车工具箱**，**并非**“无人复核的自动科研系统”，也不追求大而全的英文 Word / PPT 全家桶（仓库保持 100% 纯 MIT 零残缺开箱可用）。
+- **开箱核心优势**：**面向中文科研场景与 Windows 原生 Word COM 深度打磨**（原生可编辑 Word OMML 公式、GB/T 7714 文献、中文三线表、短报告 `--no-toc` 与纵向框架图防压糊、中文字体防缺字；macOS/Linux 自动走 LibreOffice 兜底）· 54 套离线科研绘图模板 + **12 类真数据一行出图 CLI** · **9 大统计推断子命令**（含二分类 Logistic 回归与重复测量 ANOVA）+ 跨模块 SHA-256 数据指纹防错配 · Ubuntu + Windows 双平台 CI（45 项分域单元与统计真值反例单测、54 套模板冒烟、5 阶段真 `.docx` 闭环 + 完整 PDE 动边界数模零版权一键复现工程）。
 - **架构设计说明（刻意取舍，详见 [`docs/DESIGN_TRADEOFFS.md`](docs/DESIGN_TRADEOFFS.md)）**：
   - **单文件零安装 CLI**：`stat_suite.py`、`plot_cli.py`、`audit_paper.py` 等核心工具刻意保持单脚本自包含，clone 后无需 `pip install -e .` 或构建包即可跨 Agent 平台直接调用；
   - **内嵌成图画廊 & 按需参考库**：预览画廊直接随仓库版本化存放（零外链失效、离线/fork 可见，`git clone --depth=1` 数秒秒拉）；`skills/math-shared/assets/` 与各 Skill `references/` 采用渐进式披露，日常零常驻上下文 Token 占用；
@@ -227,7 +228,7 @@ python skills/viz-shared/plot_cli.py raincloud --csv cleaned.csv --group group -
 python tests/smoke_plot_templates.py --all
 ```
 - **开箱可复现验证**：
-  - 轻量 5 阶段端到端闭环（[`examples/quick_demo/`](examples/quick_demo/README.md)）：支持 `--seed <N>` 切换随机种子验证全链路联动，与 44 项分域行为/统计学标准答案单测、54 套绘图模板全量冒烟、以及下方 PDE 动边界工程一同接入 Ubuntu + Windows 双平台 GitHub Actions CI。
+  - 轻量 5 阶段端到端闭环（[`examples/quick_demo/`](examples/quick_demo/README.md)）：支持 `--seed <N>` 切换随机种子验证全链路联动，与 45 项分域行为/统计学标准答案单测、54 套绘图模板全量冒烟、以及下方 PDE 动边界工程一同接入 Ubuntu + Windows 双平台 GitHub Actions CI。
   - **完整数学建模可复现工程**（[`examples/cumcm2026_a_drying/`](examples/cumcm2026_a_drying/README.md)）：圆柱形中药材热风烘干热质耦合非稳态 PDE 与随体动边界（Landau–ALE）求解套件。内置 `--mode synthetic` 零版权附件一键复现（自动定位本仓库 `skills/`，无需预装全局技能），~1 分钟内输出全部 4 份结果表、15 张 300 DPI PNG+SVG 图表、`frozen_numbers.json`、300+ 原生 Word OMML 公式论文并通过 `audit_paper.py` 0 错通关。
 - **HTML/SVG 高清渲染**（`plot-diagram`）：自动调用本机已安装的 Chrome 或 Microsoft Edge 无头模式（Linux 容器自动附加 `--no-sandbox` 兜底），无需额外安装浏览器驱动。
 - **Word 跨平台转 PDF 与视觉目检**（`office-word`）：Windows 装有 Microsoft Word 时优先走原生 COM 引擎（100% 忠实于 Office 分页、目录域与 OMML 渲染）；macOS / Linux 或未装 Office 时自动降级至 LibreOffice (`soffice --headless`) + `pymupdf`。

@@ -1,6 +1,6 @@
 ---
 name: plot-editorial
-description: 常规论文、Word 报告与 PPT 汇报的默认静态统计图技能（22 套离线 Matplotlib 模板 + 12 类 plot_cli.py 真数据快车道 + 自动 QA）：覆盖时序/T5 四格闭环、相关回归/气泡、排名/哑铃/斜率、热图/雷达/2D KDE、云雨/山脊/森林/扇形带。Use FIRST for general static charts. Do NOT use for 顶刊诊断拼版（plot-sci）、ML/SHAP（plot-ml）、降维/Mantel/SEM（plot-multivar）、桑基/UpSet/网络（plot-network）、流程/因果DAG/伪代码框（plot-diagram）或解析数学难题（plot-wolfram）。
+description: 常规论文、课程报告与学术汇报的默认静态统计图技能（22 套离线 Matplotlib 模板 + 12 类 plot_cli.py 真数据快车道 + 自动 QA）：覆盖时序/T5 四格闭环、相关回归/气泡、排名/哑铃/斜率、热图/雷达/2D KDE、云雨/山脊/森林/扇形带。Use FIRST for general static charts. Do NOT use for 顶刊诊断拼版（plot-sci）、ML/SHAP（plot-ml）、降维/Mantel/SEM（plot-multivar）、桑基/UpSet/网络（plot-network）、流程/因果DAG/伪代码框（plot-diagram）或解析数学难题（plot-wolfram）。
 ---
 
 # Editorial Stat Viz Skill（纯 Python 现代杂志风统计绘图）

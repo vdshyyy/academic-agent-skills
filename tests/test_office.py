@@ -146,6 +146,50 @@ class TestOfficeAndInfraSkills(unittest.TestCase):
             # Only the 2 real citations should be superscripted (NOT a[1], 区间[1,2], or [0, 1])
             self.assertEqual(sup_texts, ["[1,2]", "[3]"])
 
+    def test_v331_new_doc_no_toc_and_portrait_diagram_height(self):
+        """v3.3.1: new_doc.js --no-toc suppresses standalone TOC page, and tall portrait diagrams preserve >400px height."""
+        import zipfile
+        import xml.etree.ElementTree as ET
+        from PIL import Image
+
+        ow_dir = REPO_ROOT / "skills/office-word"
+        if not (ow_dir / "node_modules/docx").is_dir():
+            self.skipTest("office-word node_modules absent")
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            # Create a tall portrait PNG (800 x 1100, ratio 1.375 > 0.9)
+            tall_png = td / "tall_diag.png"
+            Image.new("RGB", (800, 1100), color=(240, 245, 248)).save(tall_png)
+
+            p_md = td / "short.md"
+            p_md.write_text(
+                "# 短篇课程实证报告\n\n"
+                "## 摘要\n\n"
+                "本报告测试短文关闭目录页以及纵向框架图防压糊高度上限。\n\n"
+                "关键词：实验报告；纵图高度；无目录开关\n\n"
+                "## 一、方法框架\n\n"
+                "![图 1 纵向方法框架图](tall_diag.png)\n"
+                "图 1 纵向方法框架图\n",
+                encoding="utf-8",
+            )
+            p_docx = td / "short_notoc.docx"
+            r = subprocess.run(
+                ["node", str(ow_dir / "scripts/new_doc.js"), str(p_md), str(p_docx), "--no-toc"],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            with zipfile.ZipFile(p_docx) as zf:
+                xml_str = zf.read("word/document.xml").decode("utf-8")
+            self.assertNotIn("TOC ", xml_str, "--no-toc should suppress Word TOC field")
+            self.assertNotIn("目  录", xml_str)
+
+            # Check image extent cy > 450 px (1 px = 9525 EMU -> 450*9525 = 4286250 EMU; 640 px = 6096000 EMU)
+            wp_ns = "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}"
+            root = ET.fromstring(xml_str.encode("utf-8"))
+            extents = [int(el.attrib["cy"]) for el in root.iter(f"{wp_ns}extent") if "cy" in el.attrib]
+            self.assertTrue(extents, "Expected drawing extent in docx")
+            self.assertGreater(max(extents), 500 * 9525, f"Tall portrait diagram was crushed: {extents}")
+
     def test_doctor_json_output(self):
         """doctor.py --json must always emit valid structured JSON without crashing."""
         res = subprocess.run(

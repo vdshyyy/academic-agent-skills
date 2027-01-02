@@ -46,6 +46,7 @@ const temml = require('temml');
 const CLI_FLAGS = new Set(process.argv.slice(2).filter(a => a.startsWith('--')));
 const CLI_POSITIONAL = process.argv.slice(2).filter(a => !a.startsWith('--'));
 const ALLOW_FORMULA_FALLBACK = CLI_FLAGS.has('--allow-formula-fallback');
+const NO_TOC = CLI_FLAGS.has('--no-toc');
 
 const INPUT_MARKDOWN = CLI_POSITIONAL[0] ? path.resolve(CLI_POSITIONAL[0]) : null;
 const OUTPUT_PATH = CLI_POSITIONAL[1]
@@ -657,9 +658,10 @@ function getImageDimensions(buffer, imagePath) {
 function imageBlock(imagePath) {
   const data = fs.readFileSync(imagePath);
   const { width, height } = getImageDimensions(data, imagePath);
-  // 530 px ≈ 14.0 cm on A4 (16.0 cm printable width), keeping 183mm plot-* & archify figures razor-sharp
+  // 530 px ≈ 14.0 cm on A4 (16.0 cm printable width); allow up to 640 px (~16.9 cm) height
+  // for portrait/tall diagrams (e.g. plot-diagram pipelines & pseudocode) so A4 legibility is never crushed.
   const maxWidth = 530;
-  const maxHeight = 400;
+  const maxHeight = height > width * 0.9 ? 640 : 440;
   const scale = globalThis.Math.min(maxWidth / width, maxHeight / height, 1);
 
   return new Paragraph({
@@ -822,7 +824,7 @@ function buildContentFromMarkdown(markdownPath) {
           ...parseInlineContentWithCitations(line.replace(/^\u5173\u952e\u8bcd[:\uff1a]\s*/, '')),
         ],
       }));
-      if (abstractInserted && !generatedToc) {
+      if (abstractInserted && !generatedToc && !NO_TOC) {
         content.push(pageBreak());
         content.push(centeredText('\u76ee  \u5f55', { size: 32, bold: true, spacing: { before: 0, after: 200 } }));
         content.push(new TableOfContents('\u76ee\u5f55', { hyperlink: true, headingStyleRange: '1-3' }));
