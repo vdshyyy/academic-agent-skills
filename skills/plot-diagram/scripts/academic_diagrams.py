@@ -1221,7 +1221,7 @@ DEMO_SPECS: List[Tuple[str, Dict[str, Any]]] = [
             },
             {
                 "num": "04", "phase": "PHASE 4", "title": "验证与交付",
-                "bullets": ["±10%/±20% 龙卷风图", "Word 原生 OMML 目检", "扫雷确保零数冲突"],
+                "bullets": ["绘制敏感性龙卷风图", "目检 Word 原生公式", "核对全文关键数值"],
             },
         ],
     }),

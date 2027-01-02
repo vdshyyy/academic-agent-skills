@@ -1,0 +1,99 @@
+{
+  "type": "layered_pipeline",
+  "title": "统计实证与建模工作台",
+  "subtitle": "Academic Workbench Skills   /   v4.0   ·   18 个技能 + 2 个共享库",
+  "layers": [
+    {
+      "code": "LAYER 1",
+      "title": "设计研究并准备数据",
+      "note": "研究计划与观测单位",
+      "out_label": "题本、净表、样本筛选记录",
+      "modules": [
+        {
+          "name": "研究设计",
+          "tag": "stat-research",
+          "detail": "核对目标量与识别假设"
+        },
+        {
+          "name": "数据体检",
+          "tag": "stat-clean",
+          "detail": "核实缺失、异常及样本切分"
+        },
+        {
+          "name": "问卷计分",
+          "tag": "stat-survey",
+          "detail": "筛查作答质量与反向题"
+        }
+      ]
+    },
+    {
+      "code": "LAYER 2",
+      "title": "估计、验证与选择模型",
+      "note": "统计推断与预测",
+      "out_label": "统计结果、折外预测、留出评估",
+      "modules": [
+        {
+          "name": "统计推断",
+          "tag": "stat-test",
+          "detail": "检验、效应量与置信区间"
+        },
+        {
+          "name": "量表与路径",
+          "tag": "stat-survey",
+          "detail": "探索与验证分开，核对路径假设"
+        },
+        {
+          "name": "预测实验",
+          "tag": "stat-ml",
+          "detail": "共用折次，隔离测试集"
+        }
+      ]
+    },
+    {
+      "code": "LAYER 3",
+      "title": "绘制统计结果与学术机制图",
+      "note": "8 个绘图及审图技能",
+      "out_label": "图表、诊断结果、可编辑矢量文件",
+      "modules": [
+        {
+          "name": "分布与诊断",
+          "tag": "editorial · sci",
+          "detail": "分布、估计区间与残差"
+        },
+        {
+          "name": "模型与关系",
+          "tag": "ml · multivar",
+          "detail": "预测解释、多变量与网络图"
+        },
+        {
+          "name": "机制与终检",
+          "tag": "diagram · inspector",
+          "detail": "技术路线、理论图与版面检查"
+        }
+      ]
+    },
+    {
+      "code": "LAYER 4",
+      "title": "形成可核对的学术报告",
+      "note": "中文文档与建模竞赛",
+      "out_label": "",
+      "modules": [
+        {
+          "name": "审题与求解",
+          "tag": "modeler · coder",
+          "detail": "核对约束，留存可复现结果"
+        },
+        {
+          "name": "写作与审阅",
+          "tag": "writer · reviewer",
+          "detail": "逐项核对论点、数字和单位"
+        },
+        {
+          "name": "排版与交付",
+          "tag": "office-word",
+          "detail": "原生公式、三线表与分页"
+        }
+      ]
+    }
+  ]
+}

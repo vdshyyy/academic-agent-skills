@@ -11,9 +11,10 @@ clean_data.py — 可控两层数据清洗与可追溯留痕脚本（绝不覆�
     - 脏数值文本（货币符号 / 千分位逗号 / 百分号）转浮点，显式记录失败数与样例
     - 混合/文本日期列标准化为 YYYY-MM-DD（非法日期转 NaT 并记日志，未来日期标警）
     - 分类列空白合并（及可选 --normalize-case 统一大小写）
-    - 删除全空行、全空列、完全重复行（以及可选 --drop-constant 删常量列）
+    - 删除全空行、全空列，默认保留完全重复行（以及可选 --drop-constant 删常量列）
 
   Layer 2 — 统计决策清洗（默认全部关闭，严格按确认后的参数执行）：
+    - --drop-duplicates              确认观测单位后才删除完全重复行
     - --drop-high-missing 0.5         删除缺失率 >= 阈值的列
     - --add-missing-flag col1,col2    为疑似 MNAR 列新增 <col>_was_missing 二值指示列
     - --impute-numeric median|mean    数值列简单插补（仅用于描述分析；ML 任务请在训练集内 fit！）

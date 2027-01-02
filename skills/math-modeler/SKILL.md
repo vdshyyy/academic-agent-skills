@@ -1,6 +1,6 @@
 ---
 name: math-modeler
-description: 数学建模的题目理解、模型选择与算法设计阶段：读题、拆子问题、选模型体系、定评价口径与数据判定标准，输出「题目分析报告.md」和「术语表格.md」。Invoke when 用户要分析建模题目、选模型、出建模方案，或说「建模手」「先分析这道题」。Do NOT use for 写求解代码（用 `math-coder`）、写完整竞赛论文（用 `math-writer`）或独立红队审题排雷/评委打分（用 `math-reviewer`）。
+description: 数学建模的题目理解、模型选择与算法设计阶段：读题、拆子问题、选模型体系、定评价口径与数据判定标准，输出「题目分析报告.md」和「术语表格.md」。Invoke when 用户要分析建模题目、选模型、出建模方案，或说「建模手」「先分析这道题」。Do NOT use for 独立实证研究设计审查（stat-research）、写求解代码（用 `math-coder`）、写完整竞赛论文（用 `math-writer`）或独立红队审题排雷/评委打分（用 `math-reviewer`）。
 ---
 
 # 建模手
@@ -36,6 +36,8 @@ description: 数学建模的题目理解、模型选择与算法设计阶段：�
 
 | 情形 | 读取 |
 |---|---|
+| 统计建模大赛、研究问题或识别假设 | `../stat-research/SKILL.md`（先立计划，结果出来后再核对） |
+| 问卷量表或预测任务 | `../stat-survey/SKILL.md` 或 `../stat-ml/SKILL.md` |
 | 题目含结构化数据附件（先做 EDA 画像） | `../stat-clean/SKILL.md`（运行 `make_report.py` 与可控清洗） |
 | 需规划假设检验、效应量与功效口径 | `../stat-test/SKILL.md` |
 | 需逐句审题排雷防漏约束 | `../math-reviewer/SKILL.md`（模式 A：审题排雷） |

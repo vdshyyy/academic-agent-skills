@@ -13,6 +13,51 @@ from tests._test_helpers import REPO_ROOT, load_module as _load_module
 
 
 class TestVizSkills(unittest.TestCase):
+    def test_heatmap_adjusts_only_unique_valid_pairs(self):
+        import numpy as np
+        cli = _load_module("plot_corr", "skills/viz-shared/plot_cli.py")
+        p = np.full((4, 4), np.nan)
+        np.fill_diagonal(p, 0)
+        idx = np.triu_indices(3, 1)
+        p[idx] = p[idx[::-1]] = [0.04, 0.01, 0.2]
+        for method, expected in [("bh", [0.06, 0.03, 0.2]), ("holm", [0.08, 0.03, 0.2]),
+                                 ("none", [0.04, 0.01, 0.2])]:
+            adj, count = cli._adjust_corr_pvalues(p, method)
+            self.assertEqual(count, 3)
+            np.testing.assert_allclose(adj[idx], expected)
+            np.testing.assert_allclose(adj, adj.T)
+            self.assertTrue(np.isnan(adj[3, :3]).all())
+        self.assertEqual(cli._adjust_corr_pvalues(np.full((2, 2), np.nan), "bh")[1], 0)
+
+    def test_reg_diag_categorical_predictors_match_regress(self):
+        import numpy as np
+        import pandas as pd
+        rng = np.random.default_rng(341)
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            df = pd.DataFrame({"region": ["B", "C", "A"] * 12, "group": [2, 1] * 18,
+                               "y": rng.normal(size=36), "x": rng.normal(size=36)})
+            src = td / "sample.csv"
+            df.to_csv(src, index=False)
+            spec = ["--x", "x,region,group", "--y", "y", "--categorical", "group"]
+            subprocess.run([sys.executable, str(REPO_ROOT / "skills/stat-test/scripts/stat_suite.py"),
+                            "regress", str(src), *spec, "--json-out", str(td / "stats.json")],
+                           check=True, capture_output=True)
+            ref = json.loads((td / "stats.json").read_text(encoding="utf-8"))
+            cmd = [sys.executable, str(REPO_ROOT / "skills/viz-shared/plot_cli.py"),
+                   "reg-diag", "--csv", str(src), *spec, "--out", str(td / "fig"), "--strict-qa"]
+            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            report = json.loads(proc.stdout)
+            for key in ("nobs", "categorical_reference_levels", "design_cols"):
+                self.assertEqual(report[key], ref[key])
+            self.assertEqual(report["categorical_reference_levels"], {"region": "A", "group": "1"})
+            df.loc[0, "region"] = "singleton"
+            df.to_csv(src, index=False)
+            bad = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("杠杆值", bad.stderr)
+
     def test_plot_sci_km_logrank_labeled_asymptotic(self):
         """Regression test: chi-square log-rank test in plot-sci must not be mislabeled as Exact."""
         src = (REPO_ROOT / "skills/plot-sci/templates/s5_kaplan_meier_risktable.py").read_text(encoding="utf-8")
@@ -282,6 +327,8 @@ class TestVizSkills(unittest.TestCase):
                 self.assertEqual(r.returncode, 0, f"plot_cli {job[0]} failed:\n{r.stdout}\n{r.stderr}")
                 rep = json.loads(r.stdout.strip().splitlines()[-1])
                 self.assertNotEqual(rep["qa"]["status"], "FAIL", f"{job[0]} QA FAIL: {rep}")
+                if job[0] == "heatmap":
+                    self.assertEqual((rep["p_adjust"], rep["n_tests"]), ("bh", 6))
 
             # Verify paired --stats mismatch guard blocks swapped CSV
             r_bad = subprocess.run(

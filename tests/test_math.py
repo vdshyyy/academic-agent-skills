@@ -363,12 +363,12 @@ class TestMathAndAuditSkills(unittest.TestCase):
 
 
     def test_v330_audit_paper_stat_phrase_and_skill_mutual_exclusion(self):
-        """v3.3.0: legitimate '显著提升' is not flagged as AIGC fluff; all 15 active skills declare mutual-exclusion boundaries."""
+        """v3.3.0: legitimate '显著提升' is not flagged as AIGC fluff; all 18 active skills declare mutual-exclusion boundaries."""
         audit = _load_module("audit_paper_v330", "skills/math-reviewer/scripts/audit_paper.py")
         self.assertNotIn("显著提升", audit.AIGC_PHRASES_ZH)
 
         skill_mds = sorted((REPO_ROOT / "skills").glob("*/SKILL.md"))
-        self.assertEqual(len(skill_mds), 15, f"Expected 15 active SKILL.md files, found {[p.parent.name for p in skill_mds]}")
+        self.assertEqual(len(skill_mds), 18, f"Expected 18 active SKILL.md files, found {[p.parent.name for p in skill_mds]}")
         for sm in skill_mds:
             head = sm.read_text(encoding="utf-8")[:1200]
             self.assertIn("Do NOT use for", head, f"{sm.parent.name}/SKILL.md missing 'Do NOT use for'")

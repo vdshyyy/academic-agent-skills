@@ -42,6 +42,11 @@ description: 多元统计、降维聚类与高阶相关性绘图（9 套离线�
 
 ## 三、标准调用方式
 
+> 相关热图按所选列的完整观测计算，每对有效变量只检验一次。星号和加粗默认使用 BH-FDR 校正后的 p 值。可改用 `--p-adjust holm` 控制家族错误率，或用 `none` 显示未校正值。分组均值热图不做检验。
+> ```bash
+> python ../viz-shared/plot_cli.py heatmap --csv data.csv --cols f1,f2,f3,f4 --method pearson --p-adjust bh --out out/fig_corr --strict-qa
+> ```
+
 > **⚡ PCA 双标图免改代码快车道（`../viz-shared/plot_cli.py`）**：可直接指定 `--ellipse data|mean` 从真实 CSV 一行出图：
 > ```bash
 > python ../viz-shared/plot_cli.py pca --csv data.csv --features f1,f2,f3,f4 --group cluster --ellipse data --out out/fig_pca --strict-qa

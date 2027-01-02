@@ -1,6 +1,6 @@
 ---
 name: plot-ml
-description: 机器学习评估与可解释性（XAI）科研绘图（10 套离线模板 + plot_cli.py）：覆盖 ROC+PR、混淆矩阵+校准、真实-预测密度残差、泰勒图、学习/验证曲线、SHAP 蜂群与交互矩阵、1D/2D PDP/ICE、消融与龙卷风敏感性图。Use when 绘制分类/回归评估或 XAI 解释图。Do NOT use for 常规统计图（plot-editorial）、统计诊断（plot-sci）、降维/SEM（plot-multivar）、网络/桑基（plot-network）或流程/DAG/伪代码（plot-diagram）。
+description: 机器学习评估与可解释性（XAI）科研绘图（10 套离线模板 + plot_cli.py）：覆盖 ROC+PR、混淆矩阵+校准、真实-预测密度残差、泰勒图、学习/验证曲线、SHAP 蜂群与交互矩阵、1D/2D PDP/ICE、消融与龙卷风敏感性图。Use when 绘制分类/回归评估或 XAI 解释图。Do NOT use for 训练或选择预测模型（stat-ml）、常规统计图（plot-editorial）、统计诊断（plot-sci）、降维/SEM（plot-multivar）、网络/桑基（plot-network）或流程/DAG/伪代码（plot-diagram）。
 ---
 
 # ML Eval & XAI Viz Skill（机器学习评估与可解释性绘图）
@@ -8,7 +8,7 @@ description: 机器学习评估与可解释性（XAI）科研绘图（10 套离�
 面向 **机器学习实验、预测类数学建模与顶刊论文** 的专项可视化工作流。所有模板共享 `../viz-shared/viz_core.py`：
 - **配色体系**：默认 **A `contrast_vivid`（撞色鲜明）**，次选 **B `editorial`（杂志陶青）**，支持一键切换 **C `npg` / D `lancet` / E `okabe_ito` / F `contrast_calm`**。
 - **排序渐变体系**：全库仅保留 4 套渐变（主力：`blue_teal` 蓝青、`pomegranate` 石榴红；备选：`ink_gray` 烟墨灰、`forest_gold` 绿黄），单向排序柱状图统一用 `vc.sequential_bar_colors(..., gradient="blue_teal")`；同一张多面板拼图（含龙卷风图）统一用同一种渐变，龙卷风两翼以同系「浅填充带边 vs 实心」区分正负方向，不做多渐变混拼。
-- **纯 Python 离线零外挂**：基于 Matplotlib + NumPy + SciPy + Scikit-Learn 即可跑通全部 10 套模板；SHAP 模板直接接收二维 `shap_values` / 三维 `shap_interaction_values` 与 `X` 矩阵（装了 `shap` 库可直接传入，未装也能用内置树归因/特征贡献直接出图）。
+- **纯 Python 离线零外挂**：基于 Matplotlib + NumPy + SciPy + Scikit-Learn 即可跑通全部 10 套模板；SHAP 模板直接接收二维 `shap_values` / 三维 `shap_interaction_values` 与 `X` 矩阵（装了 `shap` 库可直接传入，也可直接接入 stat-ml 的线性模型精确归因）。
 - **指标真实计算 + 自动质检**：所有 AUC、AP、Brier Score、ECE、$R^2$、RMSE、cRMSE、Bootstrap CI 必须由真实预测结果算出，导出前自动执行 `audit_figure` 拦截缺字、裁切与刻度重叠，输出 300 DPI PNG + 文字可编辑 PDF/SVG。
 
 ---
@@ -43,6 +43,8 @@ description: 机器学习评估与可解释性（XAI）科研绘图（10 套离�
 ---
 
 ## 三、标准调用方式
+
+优先读取 `stat-ml` 生成的实验清单，运行 `python scripts/plot_experiment.py experiment/result.json --out figs`。保留原目录里的配套文件，脚本核验附件指纹后分别绘制折外与留出 ROC/PR，或回归留出预测与残差。若存在真实线性 SHAP，额外输出带尺度说明的双联图。手工套用模板时须同时替换演示数据、阈值和结论标注，禁止把模拟归因或普通特征重要性标成 SHAP。
 
 > **⚡ 高频 ML 图免改代码快车道（`../viz-shared/plot_cli.py`）**：多模型 ROC+PR（`roc-pr`）与敏感性龙卷风（`tornado`）可直接用真实 CSV 一行命令出图：
 > ```bash

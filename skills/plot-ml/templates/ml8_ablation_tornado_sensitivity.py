@@ -28,7 +28,7 @@ def build_figure(out_stem: Path) -> dict:
     fig, (ax_ab, ax_tor) = plt.subplots(1, 2, figsize=vc.journal_figsize("nature", "double", height_ratio=0.47, scale=1.22))
     fig.subplots_adjust(wspace=0.40)
 
-    # ---- Panel a: Ablation study horizontal bar with delta labels ----
+    # ---- Panel a: Ablation study lollipops with delta labels ----
     vc.style_sci_axes(ax_ab, ctx, grid_axis="x")
     variants = ["完整模型 (Full)", "去时空注意力", "去多尺度融合", "去特征交叉", "去残差校准", "基础基线"]
     scores = np.array([0.938, 0.901, 0.884, 0.869, 0.918, 0.832])
@@ -50,7 +50,9 @@ def build_figure(out_stem: Path) -> dict:
     ab_texts = []
     for i, (yp, s) in enumerate(zip(y_pos, scores)):
         lbl = f"{s:.3f}" if i == 0 else f"{s:.3f} ({s - full_s:+.3f})"
-        t = ax_ab.text(s + 0.004, yp, lbl, va="center", ha="left", fontsize=7.6, fontweight="bold" if i == 0 else "normal", color=C[0] if i == 0 else tok["ink_primary"], zorder=5)
+        t = ax_ab.annotate(lbl, (s, yp), xytext=(6, 0), textcoords="offset points",
+                           va="center", ha="left", fontsize=7.6, fontweight="bold" if i == 0 else "normal",
+                           color=C[0] if i == 0 else tok["ink_primary"], zorder=5)
         ab_texts.append(t)
     vc.apply_text_halo(ab_texts, ctx, linewidth=2.2)
 

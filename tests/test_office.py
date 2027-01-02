@@ -12,15 +12,17 @@ from tests._test_helpers import REPO_ROOT, load_module as _load_module
 
 class TestOfficeAndInfraSkills(unittest.TestCase):
     def test_install_skills_all_profiles(self):
-        """Verify install_skills.py across all 4 profiles (15 active + 2 shared bundles in 'all')."""
+        """Verify install_skills.py across all 4 profiles (18 active + 2 shared bundles in 'all')."""
         inst = _load_module("install_skills_v330", "install_skills.py")
         with tempfile.TemporaryDirectory() as tmp:
             td = Path(tmp)
             for prof in ("all", "stat-viz", "office", "math"):
                 bundles = inst.install_profile(td / f"dry_{prof}", prof, dry_run=True)
+                for skill in ("stat-ml", "stat-survey", "stat-research"):
+                    self.assertEqual(skill in bundles, prof != "office")
                 self.assertIn("viz-shared", bundles, f"Profile {prof} missing viz-shared")
             all_bundles = inst.install_profile(td / "dry_all_check", "all", dry_run=True)
-            self.assertEqual(len(all_bundles), 17)
+            self.assertEqual(len(all_bundles), 20)
             self.assertNotIn("office-ppt-tpl", all_bundles)
             self.assertNotIn("office-ppt-free", all_bundles)
 

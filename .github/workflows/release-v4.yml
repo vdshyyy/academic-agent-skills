@@ -1,0 +1,25 @@
+name: Publish v4.0.0
+on:
+  push:
+    tags: ['v4.0.0']
+
+jobs:
+  release:
+    if: github.repository == 'vdshyyy/academic-workbench-skills'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the main-branch CI result and publish this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          result=$(gh run list --workflow ci.yml --commit "$sha" --branch main --event push --limit 1 --json conclusion --jq '.[0].conclusion')
+          test "$result" = success
+          gh release create v4.0.0 --verify-tag --title 'v4.0.0 — 研究设计、问卷分析与预测实验' --notes-file docs/RELEASE_v4.0.0.md

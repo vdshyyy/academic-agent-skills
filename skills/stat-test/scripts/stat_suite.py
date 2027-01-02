@@ -45,6 +45,7 @@ from statsmodels.stats.power import TTestIndPower, FTestAnovaPower
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 import assumption_checks as ac
+from regression_design import prepare_regression_design as _prepare_regression_design
 
 
 def _load(path: Path, sheet=None) -> pd.DataFrame:
@@ -583,70 +584,6 @@ def _compute_table_fingerprint(df: pd.DataFrame, cols: list[str], schema: str = 
         "n": len(rows),
         "sha256": h.hexdigest(),
     }
-
-
-def _prepare_regression_design(
-    df_raw: pd.DataFrame,
-    y_col: str,
-    x_cols: List[str],
-    cat_explicit: Optional[List[str]] = None,
-) -> Tuple[pd.DataFrame, pd.DataFrame, List[str], Dict[str, str], List[str]]:
-    """Build numeric design matrix supporting explicit (--categorical) or auto-detected string/category predictors.
-
-    Returns (df_clean_raw, X_df_no_const, design_cols, cat_ref_levels, const_x_cols).
-    """
-    cat_set = {c.strip() for c in (cat_explicit or []) if c.strip()}
-    unknown_cat = [c for c in cat_set if c not in x_cols]
-    if unknown_cat:
-        raise SystemExit(f"--categorical 包含不在 --x 中的列名: {unknown_cat}")
-
-    df_work = df_raw[[y_col] + x_cols].copy()
-    df_work[y_col] = pd.to_numeric(df_work[y_col], errors="coerce").replace([np.inf, -np.inf], np.nan)
-
-    detected_cats: List[str] = []
-    for c in x_cols:
-        s = df_work[c]
-        is_explicit = c in cat_set
-        if not is_explicit:
-            non_null = s.dropna()
-            if len(non_null) > 0 and (pd.api.types.is_object_dtype(s) or isinstance(s.dtype, pd.CategoricalDtype) or pd.api.types.is_string_dtype(s) or pd.api.types.is_bool_dtype(s)):
-                num_try = pd.to_numeric(non_null, errors="coerce")
-                # Only auto-treat as categorical when majority of non-null values are genuine non-numeric labels
-                if float(num_try.notna().mean()) < 0.5:
-                    is_explicit = True
-        if is_explicit:
-            detected_cats.append(c)
-            df_work[c] = s.where(s.notna(), np.nan).map(lambda v: str(v).strip() if pd.notna(v) else np.nan)
-            df_work.loc[df_work[c] == "", c] = np.nan
-        else:
-            df_work[c] = pd.to_numeric(s, errors="coerce").replace([np.inf, -np.inf], np.nan)
-
-    df_clean = df_work.dropna().reset_index(drop=True)
-    nobs = len(df_clean)
-
-    design_parts: List[pd.DataFrame] = []
-    design_cols: List[str] = []
-    cat_refs: Dict[str, str] = {}
-    const_x: List[str] = []
-
-    for c in x_cols:
-        if nobs == 0 or int(df_clean[c].nunique(dropna=True)) <= 1:
-            const_x.append(c)
-            continue
-        if c in detected_cats:
-            levels = sorted(df_clean[c].astype(str).unique().tolist())
-            ref_lv = levels[0]
-            cat_refs[c] = ref_lv
-            for lv in levels[1:]:
-                col_nm = f"{c}[{lv}]"
-                design_parts.append(pd.Series((df_clean[c].astype(str) == lv).astype(float), name=col_nm))
-                design_cols.append(col_nm)
-        else:
-            design_parts.append(df_clean[c].astype(float).rename(c))
-            design_cols.append(c)
-
-    X_df = pd.concat(design_parts, axis=1) if design_parts else pd.DataFrame(index=df_clean.index)
-    return df_clean, X_df, design_cols, cat_refs, const_x
 
 
 def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
@@ -1265,7 +1202,9 @@ def _logistic_core(args) -> Tuple[str, Dict[str, Any]]:
     L.append("## 一、模型整体拟合与区分/校准指标\n")
     L.append(f"- **似然比检验**：$\\text{{LLR }} \\chi^2({int(res.df_model)}) = {llr:.3f}$，$p$ {_fmt_p(llr_p)}")
     L.append(f"- **伪 $R^2$ 与信息准则**：McFadden 伪 $R^2 = {mcfadden:.4f}$，AIC = {aic_v:.2f}")
-    L.append(f"- **区分度与校准度**：ROC-AUC = **{auc_v:.4f}**，Brier Score = **{brier_v:.4f}**（越低校准越好）\n")
+    metric_note = "ROC-AUC 和 Brier Score 均在拟合数据上计算，评估泛化性能请使用独立测试集或交叉验证的折外预测。"
+    L.append(f"- **样本内（In-Sample）拟合表现**：ROC-AUC = **{auc_v:.4f}**，Brier Score = **{brier_v:.4f}**")
+    L.append(f"> {metric_note}\n")
 
     L.append("## 二、回归系数与优势比（Odds Ratio, OR）表\n")
     L.append("| 变量 | $\\beta$ (log-OR) | SE | Wald $z$ | $p$ | **OR ($e^\\beta$)** | **OR 95% CI** | VIF |")
@@ -1309,6 +1248,8 @@ def _logistic_core(args) -> Tuple[str, Dict[str, Any]]:
         "llr_p": llr_p,
         "mcfadden_r2": mcfadden,
         "aic": aic_v,
+        "metrics_scope": "in_sample",
+        "metrics_note": metric_note,
         "roc_auc": auc_v,
         "brier_score": brier_v,
         "coefficients": coef_list,
@@ -1336,7 +1277,19 @@ def _rm_anova_core(args) -> Tuple[str, Dict[str, Any]]:
 
     levels = list(dict.fromkeys(df[args.within].tolist()))
     # Average duplicate cells within same (subject, within) and keep complete-case subjects
-    cell_df = df.groupby([args.subject, args.within], as_index=False)[args.value].mean()
+    cells = df.groupby([args.subject, args.within])[args.value]
+    counts = cells.size()
+    duplicate_cells = int((counts > 1).sum())
+    notes = []
+    if duplicate_cells:
+        notes.append(
+            f"发现 {duplicate_cells} 个重复单元（同一受试者、同一水平），"
+            f"涉及 {int(counts[counts > 1].sum())} 条有效记录，已按单元取均值。"
+            "请核对是否为重复录入，确认取均值符合研究设计。"
+        )
+    L = [f"# 单因素重复测量方差分析报告（`{args.value}` ~ `{args.within}` | 受试者 `{args.subject}`）\n"]
+    L.extend(f"> ⚠️ {note}\n" for note in notes)
+    cell_df = cells.mean().reset_index()
     piv = cell_df.pivot(index=args.subject, columns=args.within, values=args.value)
     piv_complete = piv.dropna(axis=0, how="any")
     n_subj_total = int(len(piv))
@@ -1345,9 +1298,10 @@ def _rm_anova_core(args) -> Tuple[str, Dict[str, Any]]:
 
     if n_levels < 2 or n_subj_complete < 3:
         msg = f"重复测量 ANOVA 至少需要 ≥2 个时间/条件水平且 ≥3 名完整受试者（当前 {n_levels} 水平，完整受试者 {n_subj_complete}/{n_subj_total}）"
-        L = [f"# 单因素重复测量方差分析报告（`{args.value}` ~ `{args.within}` | `{args.subject}`）\n", f"> ⚠️ **退化拒绝**：{msg}。\n"]
+        L.append(f"> ⚠️ **退化拒绝**：{msg}。\n")
         payload = _json_safe({
             "command": "rm-anova", "value_col": args.value, "within_col": args.within, "subject_col": args.subject,
+            "warnings": notes, "duplicate_cells": duplicate_cells,
             "n_levels": n_levels, "n_subjects_complete": n_subj_complete, "n_subjects_total": n_subj_total,
             "inferable": False, "degenerate_reason": msg,
         })
@@ -1356,9 +1310,10 @@ def _rm_anova_core(args) -> Tuple[str, Dict[str, Any]]:
     # Check zero variance across all subjects/conditions
     if float(np.ptp(piv_complete.to_numpy(dtype=float))) == 0.0:
         msg = "所有完整受试者在全部重复测量水平上的取值完全相同（方差为 0）"
-        L = [f"# 单因素重复测量方差分析报告（`{args.value}` ~ `{args.within}` | `{args.subject}`）\n", f"> ⚠️ **退化拒绝**：{msg}。\n"]
+        L.append(f"> ⚠️ **退化拒绝**：{msg}。\n")
         payload = _json_safe({
             "command": "rm-anova", "value_col": args.value, "within_col": args.within, "subject_col": args.subject,
+            "warnings": notes, "duplicate_cells": duplicate_cells,
             "n_levels": n_levels, "n_subjects_complete": n_subj_complete, "n_subjects_total": n_subj_total,
             "inferable": False, "degenerate_reason": msg,
         })
@@ -1367,7 +1322,6 @@ def _rm_anova_core(args) -> Tuple[str, Dict[str, Any]]:
     complete_subjs = set(piv_complete.index.tolist())
     df_comp = cell_df[cell_df[args.subject].isin(complete_subjs)].copy()
 
-    L = [f"# 单因素重复测量方差分析报告（`{args.value}` ~ `{args.within}` | 受试者 `{args.subject}`）\n"]
     if n_subj_complete < n_subj_total:
         L.append(f"> ℹ️ 完整受试者 $n = {n_subj_complete}$（总受试者 {n_subj_total}，自动剔除含缺失水平的 {n_subj_total - n_subj_complete} 名受试者；若缺失较多建议改用线性混合效应模型 LMM）。\n")
 
@@ -1444,6 +1398,7 @@ def _rm_anova_core(args) -> Tuple[str, Dict[str, Any]]:
         "value_col": args.value,
         "within_col": args.within,
         "subject_col": args.subject,
+        "warnings": notes, "duplicate_cells": duplicate_cells,
         "n_levels": n_levels,
         "n_subjects_complete": n_subj_complete,
         "n_subjects_total": n_subj_total,

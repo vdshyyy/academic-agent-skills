@@ -440,25 +440,39 @@ def cmd_reg_diag(args) -> Dict:
     x_cols = [c.strip() for c in args.x.split(",") if c.strip()]
     if not x_cols or len(set(x_cols)) != len(x_cols) or args.y in x_cols:
         raise SystemExit(f"reg-diag 参数无效：--x 不能为空、重复或包含因变量 {args.y!r}")
-    df = _load_table(Path(args.csv), args.sheet)[[args.y] + x_cols].copy()
-    raw_non_null = int(df.notna().all(axis=1).sum())
-    for c in [args.y] + x_cols:
-        df[c] = pd.to_numeric(df[c], errors="coerce").replace([np.inf, -np.inf], np.nan)
-    df = df.dropna()
+    raw = _load_table(Path(args.csv), args.sheet)[[args.y] + x_cols]
+    raw_non_null = int(raw.notna().all(axis=1).sum())
+    cat_cols = [c.strip() for c in args.categorical.split(",") if c.strip()]
+    # Load the same encoder as stat-test, without loading its inference dependencies.
+    stat_dir = SCRIPT_DIR.parent / "stat-test" / "scripts"
+    if (stat_dir / "regression_design.py").is_file():
+        if str(stat_dir) not in sys.path:
+            sys.path.insert(0, str(stat_dir))
+        from regression_design import prepare_regression_design
+        df, design, cols, refs, constant = prepare_regression_design(raw, args.y, x_cols, cat_cols)
+    else:
+        # Preserve numeric-only diagnostics when viz-shared is copied alone.
+        if cat_cols:
+            raise SystemExit("reg-diag 分类编码需要同级 stat-test/scripts/regression_design.py")
+        df = raw.apply(pd.to_numeric, errors="coerce").replace([np.inf, -np.inf], np.nan).dropna()
+        design, cols, refs = df[x_cols].astype(float), x_cols, {}
+        constant = [c for c in x_cols if df[c].nunique() <= 1]
     if raw_non_null > 0 and len(df) < raw_non_null:
-        raise SystemExit(f"reg-diag 数值列包含 {raw_non_null - len(df)} 行非数值/非有限值，请先清洗数据")
-    if len(df) <= len(x_cols) + 2:
-        raise SystemExit(f"reg-diag 有效样本量不足（n={len(df)}，至少需要 > p+2 = {len(x_cols) + 2}）")
-    if float(df[args.y].nunique()) <= 1 or any(float(df[c].nunique()) <= 1 for c in x_cols):
+        raise SystemExit(f"reg-diag 有 {raw_non_null - len(df)} 行包含非数值/非有限值或空类别，请检查数据或指定 --categorical")
+    if len(df) <= len(cols) + 2:
+        raise SystemExit(f"reg-diag 有效样本量不足（n={len(df)}，编码后需 > p+2 = {len(cols) + 2}）")
+    if df[args.y].nunique() <= 1 or constant:
         raise SystemExit("reg-diag 因变量或自变量存在常量列（方差为 0），无法进行残差诊断")
     y = df[args.y].astype(float)
-    X = sm.add_constant(df[x_cols].astype(float), has_constant="add")
+    X = sm.add_constant(design, has_constant="add")
     if int(np.linalg.matrix_rank(X.to_numpy(dtype=float))) < X.shape[1]:
         raise SystemExit("reg-diag 设计矩阵存在完全多重共线性（秩亏），无法进行 OLS 诊断")
     ols = sm.OLS(y, X).fit()
     if float(ols.ssr) <= 1e-18 * max(float(np.sum((y - y.mean()) ** 2)), 1.0):
         raise SystemExit("reg-diag 残差平方和几乎为 0（精确拟合），标准化残差退化不可绘制")
     infl = ols.get_influence()
+    if np.any(infl.hat_matrix_diag >= 1.0 - 1e-12):
+        raise SystemExit("reg-diag 存在杠杆值为 1 的观测，无法计算标准化残差，请检查仅有一个样本的类别。")
 
     fitted = np.asarray(ols.fittedvalues, dtype=float)
     resid = np.asarray(ols.resid, dtype=float)
@@ -507,6 +521,7 @@ def cmd_reg_diag(args) -> Dict:
     ax4.axhline(0, color=tok["ink_muted"], ls="--", lw=0.9)
     sizes = 18.0 + 260.0 * (cooks_d / max(float(cooks_d.max()), 1e-6))
     ax4.scatter(leverage, std_resid, s=sizes, color=C[3], alpha=0.55, edgecolors=tok["ink_primary"], lw=0.45)
+    ax4.margins(x=0.08, y=0.09)
     ax4.set_xlabel("杠杆值 (Leverage)")
     ax4.set_ylabel("标准化残差")
     vc.add_panel_label(ax4, "d", ctx, x=-0.16, y=1.06)
@@ -516,6 +531,7 @@ def cmd_reg_diag(args) -> Dict:
     fig.tight_layout(rect=(0, 0, 1, 0.96 if args.title else 1.0))
 
     report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
+    report.update(design_cols=cols, categorical_reference_levels=refs, nobs=len(df))
     plt.close(fig)
     return report
 
@@ -707,19 +723,20 @@ def cmd_roc_pr(args) -> Dict:
     ax_roc.set_ylabel("真阳性率 (灵敏度)")
     ax_roc.set_xlim(-0.02, 1.02)
     ax_roc.set_ylim(-0.02, 1.02)
-    ax_roc.legend(loc="lower right", frameon=False, fontsize=8.0)
+    ax_roc.legend(loc="upper center", bbox_to_anchor=(0.5, -0.23), frameon=False, fontsize=8.0)
     vc.add_panel_label(ax_roc, "a", ctx, x=-0.14, y=1.05)
 
     ax_pr.set_xlabel("召回率 (Recall)")
     ax_pr.set_ylabel("精确率 (Precision)")
     ax_pr.set_xlim(-0.02, 1.02)
     ax_pr.set_ylim(-0.02, 1.02)
-    ax_pr.legend(loc="lower left", frameon=False, fontsize=8.0)
+    ax_pr.legend(loc="upper center", bbox_to_anchor=(0.5, -0.23), frameon=False, fontsize=8.0)
     vc.add_panel_label(ax_pr, "b", ctx, x=-0.14, y=1.05)
 
     if args.title:
         fig.suptitle(args.title, x=0.04, ha="left", fontweight="bold", fontsize=10.8, y=0.99)
-    fig.tight_layout(rect=(0, 0, 1, 0.94 if args.title else 1.0))
+    fig.set_figheight(fig.get_figheight() + 1.05 + 0.15 * max(0, len(score_cols) - 3))
+    fig.tight_layout(rect=(0, 0, 1, 0.98 if args.title else 1.0))
 
     report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
     plt.close(fig)
@@ -846,6 +863,20 @@ def cmd_pca(args) -> Dict:
 # ---------------------------------------------------------------------------
 # 9. heatmap (Correlation matrix with p-stars OR pivoted metric heatmap)
 # ---------------------------------------------------------------------------
+def _adjust_corr_pvalues(pmat: np.ndarray, method: str) -> Tuple[np.ndarray, int]:
+    """One family of finite, unique off-diagonal tests, mirrored for display."""
+    i, j = np.triu_indices_from(pmat, k=1)
+    valid = np.isfinite(pmat[i, j])
+    i, j = i[valid], j[valid]
+    p = pmat[i, j]
+    if len(p) and method != "none":
+        from statsmodels.stats.multitest import multipletests
+        p = multipletests(p, method={"bh": "fdr_bh", "holm": "holm"}[method])[1]
+    result = pmat.copy()
+    result[i, j] = result[j, i] = p
+    return result, len(p)
+
+
 def cmd_heatmap(args) -> Dict:
     df_raw = _load_table(Path(args.csv), args.sheet)
     ctx = vc.apply_sci_theme(palette=args.palette, skin=args.skin, lang="zh", base_fontsize=9.0)
@@ -853,8 +884,8 @@ def cmd_heatmap(args) -> Dict:
 
     if args.cols:
         cols = [c.strip() for c in args.cols.split(",") if c.strip()]
-        if len(cols) < 2:
-            raise SystemExit("heatmap --cols 至少需要 2 个数值列")
+        if len(cols) < 2 or len(set(cols)) != len(cols):
+            raise SystemExit("heatmap --cols 至少需要 2 个数值列，列名不可重复")
         sub = df_raw[cols].apply(pd.to_numeric, errors="coerce").replace([np.inf, -np.inf], np.nan).dropna()
         if len(sub) < 3:
             raise SystemExit(f"heatmap --cols 有效样本量不足（n={len(sub)}，至少需要 3 行）")
@@ -863,7 +894,10 @@ def cmd_heatmap(args) -> Dict:
             raise SystemExit(f"heatmap --cols 所有列均为常量（方差为 0），无法计算相关矩阵")
         k = len(cols)
         mat = np.ones((k, k), dtype=float)
-        pmat = np.zeros((k, k), dtype=float)
+        pmat = np.full((k, k), np.nan)
+        for i, col in enumerate(cols):
+            if col in const_cols:
+                mat[i, i] = np.nan
         for i in range(k):
             for j in range(i + 1, k):
                 if float(sub.iloc[:, i].nunique()) <= 1 or float(sub.iloc[:, j].nunique()) <= 1:
@@ -876,6 +910,7 @@ def cmd_heatmap(args) -> Dict:
                     rv, pv = float(res.statistic), float(res.pvalue)
                 mat[i, j] = mat[j, i] = rv
                 pmat[i, j] = pmat[j, i] = pv
+        pmat, n_tests = _adjust_corr_pvalues(pmat, args.p_adjust)
         row_labels = col_labels = cols
         cmap = plt.get_cmap("RdBu_r")
         vmin, vmax = -1.0, 1.0
@@ -940,9 +975,15 @@ def cmd_heatmap(args) -> Dict:
     cb.outline.set_visible(False)
     if args.title:
         ax.set_title(args.title, loc="left", fontweight="bold", pad=12)
-    fig.tight_layout()
+    if is_corr:
+        label = {"bh": "BH-FDR 校正", "holm": "Holm 校正", "none": "原始 p 值（未校正）"}[args.p_adjust]
+        fig.text(0.5, 0.025, f"{label}（{n_tests} 对）    * p < 0.05    ** p < 0.01    *** p < 0.001",
+                 ha="center", va="bottom", fontsize=8, color=ctx["tokens"]["ink_secondary"])
+    fig.tight_layout(rect=(0, 0.07 if is_corr else 0, 1, 1))
 
     report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
+    if is_corr:
+        report.update(p_adjust=args.p_adjust, n_tests=n_tests)
     plt.close(fig)
     return report
 
@@ -1389,6 +1430,7 @@ def main() -> None:
     _add_common(p5)
     p5.add_argument("--y", required=True)
     p5.add_argument("--x", required=True, help="自变量列名，逗号分隔")
+    p5.add_argument("--categorical", default="", help="指定分类自变量（如数字编码的分组），逗号分隔")
 
     p6 = sub.add_parser("km", help="Kaplan-Meier 生存曲线 + 风险表 + 渐近 Log-rank")
     _add_common(p6)
@@ -1412,6 +1454,8 @@ def main() -> None:
     _add_common(p9)
     p9.add_argument("--cols", default=None, help="相关矩阵模式：数值列名逗号分隔")
     p9.add_argument("--method", choices=("pearson", "spearman"), default="pearson")
+    p9.add_argument("--p-adjust", choices=("bh", "holm", "none"), default="bh",
+                    help="相关矩阵的显著性校正：BH-FDR（默认）、Holm 或不校正")
     p9.add_argument("--row", default=None, help="透视矩阵模式：行字段")
     p9.add_argument("--col", default=None, help="透视矩阵模式：列字段")
     p9.add_argument("--value", default=None, help="透视矩阵模式：数值字段")

@@ -55,7 +55,8 @@ description: 顶刊多面板拼版与经典统计学诊断绘图（Nature/IEEE/�
 
 > **⚡ 高频诊断图免改代码快车道（`../viz-shared/plot_cli.py`）**：回归四联诊断（`reg-diag`）与 Kaplan-Meier 生存曲线（`km`）可直接用真实 CSV 一行命令出图：
 > ```bash
-> python ../viz-shared/plot_cli.py reg-diag --csv data.csv --y y --x x1,x2 --out out/fig_regdiag --strict-qa
+> # 与 regress 共用分类编码，文本类别自动识别，数字编码的分组显式指定。检查返回的 design_cols 与 categorical_reference_levels。
+> python ../viz-shared/plot_cli.py reg-diag --csv data.csv --y y --x x1,x2,组别 --categorical 组别 --out out/fig_regdiag --strict-qa
 > python ../viz-shared/plot_cli.py km --csv survival.csv --time time --event event --group arm --out out/fig_km --strict-qa
 > ```
 

@@ -13,6 +13,30 @@ from tests._test_helpers import REPO_ROOT, load_module as _load_module
 
 
 class TestStatSkills(unittest.TestCase):
+    def test_rm_anova_duplicate_cell_warning_and_mean(self):
+        import pandas as pd
+        suite = _load_module("rm_duplicates", "skills/stat-test/scripts/stat_suite.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "rm.csv"
+            args = types.SimpleNamespace(input=str(data), sheet=None, value="y", within="t", subject="id")
+            df = pd.DataFrame({"id": [1, 1, 2, 2, 3, 3, 4, 4],
+                               "t": [0, 1] * 4, "y": [2, 3, 1, 5, 3, 4, 1, 3]})
+            df.to_csv(data, index=False)
+            _, ref = suite._rm_anova_core(args)
+            # The three values 2, 1, 3 have mean 2. Missing scores are not observations.
+            extra = pd.DataFrame({"id": [1, 1, 2], "t": [0, 0, 1], "y": [1, 3, None]})
+            for original in (df, df.iloc[:4]):
+                pd.concat([original, extra]).to_csv(data, index=False)
+                md, result = suite._rm_anova_core(args)
+                self.assertEqual(result["duplicate_cells"], 1)
+                self.assertIn("3 条有效记录", result["warnings"][0])
+                self.assertIn(result["warnings"][0], md)
+                if len(original) == len(df):
+                    self.assertAlmostEqual(result["rm_anova"]["F"], ref["rm_anova"]["F"])
+                    self.assertEqual(result["data_signature"], ref["data_signature"])
+                else:
+                    self.assertFalse(result["inferable"])
+
     def test_stat_clean_missing_mechanism_rigor_and_downstream_advice(self):
         """Verify missing_mechanism never claims proven MCAR and downstream report triggers updated advice."""
         try:
@@ -735,6 +759,10 @@ class TestStatSkills(unittest.TestCase):
             c_x1 = [c for c in j["coefficients"] if c["name"] == "x1"][0]
             self.assertAlmostEqual(c_x1["odds_ratio"], ref_or1, places=4)
             self.assertAlmostEqual(j["roc_auc"], ref_auc, places=4)
+            self.assertEqual(j["metrics_scope"], "in_sample")
+            self.assertIn("样本内", r.stdout)
+            self.assertIn("独立测试集", j["metrics_note"])
+            self.assertIn("交叉验证", r.stdout)
             self.assertTrue(0.0 <= j["brier_score"] <= 1.0)
 
             # Perfect separation must degrade cleanly to inferable=False (rc=0, no crash)
@@ -790,6 +818,8 @@ class TestStatSkills(unittest.TestCase):
             self.assertLess(j["rm_anova"]["p_gg"], 0.001)
             self.assertEqual(len(j["posthoc_bonf"]), 3)
             self.assertIsNotNone(j["friedman"])
+            self.assertEqual(j["warnings"], [])
+            self.assertEqual(j["duplicate_cells"], 0)
 
             # Constant values degrade gracefully (inferable=False, rc=0)
             p_c = td / "rm_const.csv"

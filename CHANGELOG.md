@@ -2,6 +2,20 @@
 
 All notable changes to `vdshyyy/academic-workbench-skills` are documented here.
 
+## [v4.0.0] — 2027-01-02
+### Study design, questionnaire analysis and honest prediction
+- Added `stat-ml` for binary and continuous outcomes, common folds, held-out evaluation, exact linear SHAP exports and verified plots.
+- Added `stat-survey` for screening, reverse scoring, reliability, exploratory and confirmatory factor models and observed-variable paths.
+- Added `stat-research` for study plans, evidence review, prediction checks and optional defense prompts.
+- Added a reproducible synthetic student study, 11 workflow checks and three regression tests. Updated the installer and diagram to 18 active skills and two shared libraries.
+
+### Statistical reporting and graphics
+
+- Correlation heatmaps now adjust each unique finite pair once with BH-FDR by default. Use `--p-adjust holm` for family-wise error control or `--p-adjust none` for the previous unadjusted stars. The figure reports the method and test count. Pivot heatmaps are unchanged.
+- Logistic reports label ROC-AUC and Brier as in-sample and add `metrics_scope` and `metrics_note` without changing existing values. Repeated-measures ANOVA reports `duplicate_cells` and `warnings` when averaging multiple valid observations per subject and level.
+- OLS diagnostic plots share predictor encoding with `regress`, including `--categorical` for numeric codes. They reject unit leverage and report the reference levels and design columns.
+- Updated the ablation, SEM and four-step timeline previews and clarified that cleaning keeps duplicate rows by default.
+
 ## [v3.4.0] — 2027-01-02
 ### Statistics Workflow Closure: Categorical Predictors, Logistic→Forest, Diff-1 Box-Jenkins, Adaptive Word Tables & Showcase Fixes
 - **Categorical Predictors in `regress` & `logistic` (`stat_suite.py`)**: Automatically reference-encodes string/category predictors (plus explicit `--categorical` for numeric-coded factors), outputs reference levels in Markdown & JSON (`categorical_reference_levels`), and preserves raw-column SHA-256 `data_signature`.

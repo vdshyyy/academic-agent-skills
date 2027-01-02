@@ -154,6 +154,9 @@ jobs:
           print(f"Verified single-dataset seed propagation: seed=42 ({prev}) -> seed=2026 ({curr})")
           PY
 
+      - name: Run survey, out-of-fold prediction, real SHAP plots and evidence audit
+        run: python examples/student_study/run_study.py --out "$RUNNER_TEMP/student_study"
+
       - name: Run batch smoke test across all 54 plotting templates
         run: |
           python tests/smoke_plot_templates.py --all

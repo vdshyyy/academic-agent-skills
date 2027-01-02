@@ -1,6 +1,6 @@
 ---
 name: stat-test
-description: 科研统计推断全流程（stat_suite.py 10 大子命令：compare2/paired/anova/rm-anova/corr/crosstab/regress/logistic/ts-diag/power）：前提诊断、Welch/GG/HC3/同时 CI、ADF+KPSS+Ljung-Box 时序诊断、有符号效应量与 OR 95% CI、退化边界保护、SHA-256 JSON 交接与规范论文汇报。Invoke when 做假设检验、两组/配对/多组/重复测量对比、相关、卡方/Fisher、线性/Logistic回归、时间序列平稳性/白噪声诊断或功效分析。Do NOT use for 脏表清洗（stat-clean）、诊断绘图（plot-sci）或数模全流程（math-modeler）。
+description: 科研统计推断全流程（stat_suite.py 10 大子命令：compare2/paired/anova/rm-anova/corr/crosstab/regress/logistic/ts-diag/power）：前提诊断、Welch/GG/HC3/同时 CI、ADF+KPSS+Ljung-Box 时序诊断、有符号效应量与 OR 95% CI、退化边界保护、SHA-256 JSON 交接与规范论文汇报。Invoke when 做假设检验、两组/配对/多组/重复测量对比、相关、卡方/Fisher、线性/Logistic回归、时间序列平稳性/白噪声诊断或功效分析。Do NOT use for 预测模型比较（stat-ml）、问卷量表（stat-survey）、研究设计核对（stat-research）、脏表清洗（stat-clean）、诊断绘图（plot-sci）或数模全流程（math-modeler）。
 license: MIT (adapted from K-Dense-AI/scientific-agent-skills for Python 3.10+ & Chinese academic workflow)
 ---
 
@@ -47,6 +47,7 @@ python "$ST/scripts/stat_suite.py" paired data.csv --pre 前测 --post 后测 --
 # 多组独立比较（Welch ANOVA + 预指定 Games-Howell 同时 95% CI + 偏 η² + Kruskal-Wallis）
 python "$ST/scripts/stat_suite.py" anova data.csv --value 得分 --group 方案 --out results/anova_report.md --json-out results/anova_result.json
 
+# 同一受试者同一水平的多条有效记录按均值合并。先检查报告和 JSON 的 warnings、duplicate_cells，核实重复测量设计。
 # 单因素重复测量 ANOVA（Mauchly 球形度 + Greenhouse-Geisser 校正 + 偏 η² + Friedman + Bonferroni 事后）
 python "$ST/scripts/stat_suite.py" rm-anova long.csv --value 得分 --within 时点 --subject 受试者ID --out results/rm_report.md --json-out results/rm_result.json
 
@@ -59,6 +60,7 @@ python "$ST/scripts/stat_suite.py" crosstab data.csv --row 干预组 --col 是�
 # 多元线性回归与诊断（OLS + HC3 稳健标准误 + Koenker BP + VIF + 分类自变量自动哑变量，直连 plot_cli.py forest）
 python "$ST/scripts/stat_suite.py" regress data.csv --y 综合得分 --x 年龄,性别,月收入 [--categorical 组别] --out results/reg_report.md --json-out results/reg_result.json
 
+# JSON 的 metrics_scope 为 in_sample，ROC-AUC 和 Brier 仅反映样本内拟合。泛化评估使用独立测试集或交叉验证折外预测。
 # 二分类 Logistic 回归（OR + 95% CI + Wald/LR p + McFadden 伪 R² + ROC-AUC + Brier + 分类自变量，直连 plot_cli.py forest OR 森林图）
 python "$ST/scripts/stat_suite.py" logistic data.csv --y 是否复发 --x 年龄,性别,指标A [--categorical 分期] --out results/logit_report.md --json-out results/logit_result.json
 

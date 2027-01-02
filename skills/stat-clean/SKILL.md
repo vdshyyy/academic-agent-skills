@@ -1,6 +1,6 @@
 ---
 name: stat-clean
-description: 两段式「脏表体检 + 可控清洗」标准入口：先只读体检（描述统计、MCAR 拒绝筛查、IQR/Z 异常、哨兵值、脏数值、日期时间、分类分裂与泄漏审计），确认后再清洗（保护语义词「无」、默认留重复行、保留 HH:MM:SS），产出净表 + 《清洗日志.md》。Invoke when 先看数据/EDA/脏表体检/数据清洗。Do NOT use for 正式假设检验与功效分析（用 stat-test）。
+description: 两段式「脏表体检 + 可控清洗」标准入口：先只读体检（描述统计、MCAR 拒绝筛查、IQR/Z 异常、哨兵值、脏数值、日期时间、分类分裂与泄漏审计），确认后再清洗（保护语义词「无」、默认留重复行、保留 HH:MM:SS），产出净表 + 《清洗日志.md》。Invoke when 先看数据/EDA/脏表体检/数据清洗。Do NOT use for 量表计分（stat-survey）、预测对比（stat-ml）、正式假设检验与功效分析（用 stat-test）。
 ---
 
 # stat-clean — 拿到数据：先体检开方，再可控清洗留痕
@@ -39,7 +39,7 @@ python "$D\scripts\make_report.py" 数据.csv  --outdir ./描述
 
 ```powershell
 # Layer 1：纯卫生清洗（无统计口径争议、零数据泄漏风险，可先跑）
-python "$D\scripts\clean_data.py" 原始表.csv --outdir ./cleaned --auto-sentinels --normalize-case --drop-constant
+python "$D\scripts\clean_data.py" 原始表.csv --outdir ./cleaned
 
 # Layer 2：加上与用户确认后的 [决策] 参数（如 MNAR 指示列、删高缺失列、插补或缩尾）
 python "$D\scripts\clean_data.py" 原始表.csv --outdir ./cleaned `
@@ -72,7 +72,7 @@ python "$D\scripts\clean_data.py" 原始表.csv --outdir ./cleaned `
 
 | 参数 | 层级 | 作用 |
 |---|---|---|
-| `--auto-sentinels` / `--sentinels -999,9999` | Layer 1 卫生 | 将数值哨兵伪值转为真 `NaN` |
+| `--auto-sentinels` / `--sentinels -999,9999` | Layer 2 决策 | 仅在确认这些值对涉及的所有列均代表缺失后，将数值哨兵伪值转为真 `NaN` |
 | `--percent-mode ratio\|value` | Layer 1 卫生 | 百分号转为小数比例（`0.185`，默认）或原数值（`18.5`） |
 | `--normalize-case` | Layer 1 卫生 | 分类列大小写变体归并至最高频拼法 |
 | `--drop-constant` | Layer 1 卫生 | 删除零方差常量列 |
