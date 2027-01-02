@@ -24,7 +24,7 @@ description: 数学建模的题目理解、模型选择与算法设计阶段：�
 2. 数据驱动地检查缺失、异常、量纲、时间与空间范围；若题目附带 CSV/XLSX 结构化数据表且尚未做前置画像，优先直接调用 `stat-clean` skill（`../stat-clean/SKILL.md`）生成真实《数据描述报告.md》；若涉及假设检验、相关性、方差对比或回归诊断规划，衔接 `stat-test` skill（`../stat-test/SKILL.md`）明确前提假设与效应量口径。
 3. 在理解题目后，先按 `../math-shared/references/模型决策矩阵.md` 判定各子问题的数学本质类型、跨问数据流与国赛/美赛双轨策略，再评估候选模型（若赛题条件繁杂或怕审偏题，可先调用 `math-reviewer` 模式 A 跑一遍逐句审题排雷）。
 4. 每个子问题最多选两个独立模型体系，说明模型、算法、公式、参数、输入输出、验证方式和风险；同一物理机制的不同近似或精度展开按一个模型族计数。
-5. 使用 `../math-shared/tools/paper_search/SKILL.md` 搜索理论依据；引用必须可追溯。
+5. 使用 `../math-shared/tools/paper_search/GUIDE.md` 搜索理论依据；引用必须可追溯。
 6. 写入两个固定产物并按 `references/质检清单.md` 完成作者自检。
 7. 立即进入 `M1` 建模终检（单对话模式派发独立质检 Subagent；`/swarm` 看板已存在独立 `@reviewer` 时**直接看板报审，严禁嵌套 `invoke_subagent`**）；单门禁最多打回 1 轮、仅 P0 阻断。每完成阶段或子任务立刻写死产物至 `PROJECT_ROOT` 并同步刷新 `PROJECT_ROOT/进度快照.md`（写明已过门禁、已冻结文件与下一步精确入口命令，见 `../math-shared/references/进度快照与数值冻结规范.md`）。
 

@@ -8,9 +8,11 @@ stat_suite.py — 端到端统计推断、假设诊断、效应量与论文级�
   compare2 : 两组独立比较（前提诊断 + 预指定 Welch t + 有符号 Cohen's d & 95% CI + Mann-Whitney 对照 + BF10）
   paired   : 配对样本前后测比较（差值正态诊断 + 配对 t & 全精度 95% CI + 有符号 Cohen's dz + Wilcoxon 稳健对照）
   anova    : 多组独立比较（Levene + One-way/Welch ANOVA + Games-Howell/Tukey 同时 95% CI + 偏 η² + Kruskal-Wallis）
+  rm-anova : 单因素重复测量 ANOVA（Mauchly 球形度 + Greenhouse-Geisser 校正 + 偏 η² + Friedman + Bonferroni 事后）
   corr     : 双变量相关分析（Pearson r + Fisher z 95% CI + Spearman ρ 稳健对照 + 常量/小样本退化守卫）
   crosstab : 分类变量列联表检验（Pearson χ² + 期望频数检查 + 2×2 Fisher 精确检验 + Cramér's V & OR 95% CI）
   regress  : 多元线性回归（OLS + HC3 稳健标准误对照 + Koenker BP 异方差 + VIF + 可选 --ordered DW）
+  logistic : 二分类 Logistic 回归（OR + 95% CI + Wald/LR p + McFadden 伪 R² + ROC-AUC + Brier 校准 + 分离守卫）
   power    : 先验样本量计算或已知样本量反推最小可检出效应量（敏感性分析 MDE）
 
 所有子命令均支持 `--json-out <path>` 导出严格 RFC 8259 结构化结果 JSON，供下游绘图与论文冻结账本直接读取。
@@ -1076,6 +1078,296 @@ def cmd_crosstab(args) -> str:
     return md
 
 
+def _logistic_core(args) -> Tuple[str, Dict[str, Any]]:
+    from sklearn.metrics import brier_score_loss, roc_auc_score
+    from statsmodels.stats.outliers_influence import variance_inflation_factor
+
+    x_cols = [c.strip() for c in args.x.split(",") if c.strip()]
+    if not x_cols:
+        raise SystemExit("logistic 参数无效：--x 不能为空")
+    if len(set(x_cols)) != len(x_cols):
+        raise SystemExit(f"logistic 参数无效：--x 包含重复列名 {x_cols}")
+    if args.y in x_cols:
+        raise SystemExit(f"logistic 参数无效：因变量 {args.y!r} 不能同时出现在自变量 --x 中")
+
+    df_raw = _load(Path(args.input), args.sheet)[[args.y] + x_cols].copy()
+    for c in [args.y] + x_cols:
+        df_raw[c] = pd.to_numeric(df_raw[c], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    df = df_raw.dropna()
+    nobs = int(len(df))
+    p_pred = len(x_cols)
+
+    y_vals = df[args.y].to_numpy(dtype=float) if nobs > 0 else np.array([], dtype=float)
+    non_binary = nobs > 0 and not np.all(np.isin(y_vals, [0.0, 1.0]))
+    if non_binary:
+        bad_y = sorted({float(v) for v in np.unique(y_vals) if v not in (0.0, 1.0)})[:5]
+        raise SystemExit(f"logistic 因变量 {args.y!r} 必须严格为二分类 0/1，检测到非法值: {bad_y}")
+
+    n_pos = int(np.sum(y_vals == 1.0)) if nobs > 0 else 0
+    n_neg = int(np.sum(y_vals == 0.0)) if nobs > 0 else 0
+    const_x = [c for c in x_cols if nobs == 0 or float(df[c].nunique(dropna=True)) <= 1]
+    single_class = (n_pos == 0 or n_neg == 0)
+    too_few = nobs <= p_pred + 1
+    rank_deficient = False
+    if not too_few and not const_x and not single_class:
+        X_chk = sm.add_constant(df[x_cols].astype(float), has_constant="add")
+        rank_deficient = int(np.linalg.matrix_rank(X_chk.to_numpy(dtype=float))) < X_chk.shape[1]
+
+    if too_few or single_class or const_x or rank_deficient:
+        reasons = []
+        if too_few:
+            reasons.append(f"有效样本量 n={nobs} 不足（需 n > p+1 = {p_pred + 1}）")
+        if single_class:
+            reasons.append(f"因变量 `{args.y}` 仅含单一类别（正类 {n_pos}，负类 {n_neg}）")
+        if const_x:
+            reasons.append(f"自变量 {const_x} 为常量（方差为 0）")
+        if rank_deficient:
+            reasons.append("设计矩阵存在完全多重共线性（秩亏）")
+        msg = "；".join(reasons)
+        L = [f"# 二分类 Logistic 回归分析报告（因变量 `{args.y}`，$n = {nobs}$）\n", f"> ⚠️ **退化拒绝**：无法进行 Logistic 极大似然推断——{msg}。\n"]
+        payload = _json_safe({
+            "command": "logistic", "y_col": args.y, "x_cols": x_cols, "nobs": nobs,
+            "n_pos": n_pos, "n_neg": n_neg, "inferable": False,
+            "degenerate_reason": msg, "coefficients": [],
+        })
+        return "\n".join(L), payload
+
+    y = df[args.y].astype(float)
+    X = sm.add_constant(df[x_cols].astype(float), has_constant="add")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            res = sm.Logit(y, X).fit(disp=False, maxiter=200)
+        converged = bool(getattr(res, "mle_retvals", {}).get("converged", True))
+        se_arr = np.asarray(res.bse, dtype=float)
+        if (not converged) or (not np.all(np.isfinite(se_arr))) or float(np.max(se_arr)) > 1e4:
+            raise ValueError("极大似然估计未收敛或存在完全/准完全分离（系数标准误发散），建议改用 Firth 惩罚 Logistic 或正则化模型")
+    except Exception as exc:
+        msg = f"Logistic 拟合退化或存在完全分离（{exc}）"
+        L = [f"# 二分类 Logistic 回归分析报告（因变量 `{args.y}`，$n = {nobs}$）\n", f"> ⚠️ **退化拒绝**：{msg}。\n"]
+        payload = _json_safe({
+            "command": "logistic", "y_col": args.y, "x_cols": x_cols, "nobs": nobs,
+            "n_pos": n_pos, "n_neg": n_neg, "inferable": False,
+            "separation_or_nonconverged": True, "degenerate_reason": msg, "coefficients": [],
+        })
+        return "\n".join(L), payload
+
+    pred_p = np.asarray(res.predict(X), dtype=float)
+    auc_v = float(roc_auc_score(y, pred_p))
+    brier_v = float(brier_score_loss(y, pred_p))
+    mcfadden = float(res.prsquared)
+    llr = float(res.llr)
+    llr_p = float(res.llr_pvalue)
+    aic_v = float(res.aic)
+    ci_df = res.conf_int(alpha=0.05)
+
+    vif_map: Dict[str, float] = {}
+    if len(x_cols) >= 2:
+        X_mat = X.to_numpy(dtype=float)
+        for idx_v, nm in enumerate(X.columns):
+            if nm != "const":
+                vif_map[str(nm)] = float(variance_inflation_factor(X_mat, idx_v))
+
+    L = [f"# 二分类 Logistic 回归分析报告（因变量 `{args.y}`，$n = {nobs}$，正类 {n_pos} / 负类 {n_neg}）\n"]
+    L.append("## 一、模型整体拟合与区分/校准指标\n")
+    L.append(f"- **似然比检验**：$\\text{{LLR }} \\chi^2({int(res.df_model)}) = {llr:.3f}$，$p$ {_fmt_p(llr_p)}")
+    L.append(f"- **伪 $R^2$ 与信息准则**：McFadden 伪 $R^2 = {mcfadden:.4f}$，AIC = {aic_v:.2f}")
+    L.append(f"- **区分度与校准度**：ROC-AUC = **{auc_v:.4f}**，Brier Score = **{brier_v:.4f}**（越低校准越好）\n")
+
+    L.append("## 二、回归系数与优势比（Odds Ratio, OR）表\n")
+    L.append("| 变量 | $\\beta$ (log-OR) | SE | Wald $z$ | $p$ | **OR ($e^\\beta$)** | **OR 95% CI** | VIF |")
+    L.append("|---|---|---|---|---|---|---|---|")
+    coef_list = []
+    for nm in res.params.index:
+        b = float(res.params[nm])
+        se = float(res.bse[nm])
+        zv = float(res.tvalues[nm])
+        pv = float(res.pvalues[nm])
+        lo_b, hi_b = float(ci_df.loc[nm, 0]), float(ci_df.loc[nm, 1])
+        or_v = float(np.exp(np.clip(b, -50, 50)))
+        or_lo = float(np.exp(np.clip(lo_b, -50, 50)))
+        or_hi = float(np.exp(np.clip(hi_b, -50, 50)))
+        vf = vif_map.get(str(nm))
+        vf_str = "—" if vf is None else f"{vf:.2f}"
+        L.append(f"| `{nm}` | {b:+.4f} | {se:.4f} | {zv:+.3f} | {_fmt_p(pv)} | {or_v:.3f} | [{or_lo:.3f}, {or_hi:.3f}] | {vf_str} |")
+        coef_list.append({
+            "name": str(nm), "beta": b, "se": se, "z": zv, "p_value": pv,
+            "beta_ci95": [lo_b, hi_b], "odds_ratio": or_v, "or_ci95": [or_lo, or_hi],
+            "vif": vf,
+        })
+
+    payload = _json_safe({
+        "command": "logistic",
+        "y_col": args.y,
+        "x_cols": x_cols,
+        "nobs": nobs,
+        "n_pos": n_pos,
+        "n_neg": n_neg,
+        "inferable": True,
+        "llr_chi2": llr,
+        "df_model": int(res.df_model),
+        "llr_p": llr_p,
+        "mcfadden_r2": mcfadden,
+        "aic": aic_v,
+        "roc_auc": auc_v,
+        "brier_score": brier_v,
+        "coefficients": coef_list,
+    })
+    return "\n".join(L), payload
+
+
+def cmd_logistic(args) -> str:
+    md, payload = _logistic_core(args)
+    if getattr(args, "json_out", None):
+        jp = Path(args.json_out)
+        jp.parent.mkdir(parents=True, exist_ok=True)
+        jp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+    return md
+
+
+def _rm_anova_core(args) -> Tuple[str, Dict[str, Any]]:
+    if len({args.value, args.within, args.subject}) != 3:
+        raise SystemExit(f"rm-anova 参数无效：--value ({args.value!r})、--within ({args.within!r}) 与 --subject ({args.subject!r}) 必须为 3 个不同列")
+    df_raw = _load(Path(args.input), args.sheet)[[args.value, args.within, args.subject]].copy()
+    df_raw[args.value] = pd.to_numeric(df_raw[args.value], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    df = df_raw.dropna()
+    df[args.within] = df[args.within].astype(str)
+    df[args.subject] = df[args.subject].astype(str)
+
+    levels = list(dict.fromkeys(df[args.within].tolist()))
+    # Average duplicate cells within same (subject, within) and keep complete-case subjects
+    cell_df = df.groupby([args.subject, args.within], as_index=False)[args.value].mean()
+    piv = cell_df.pivot(index=args.subject, columns=args.within, values=args.value)
+    piv_complete = piv.dropna(axis=0, how="any")
+    n_subj_total = int(len(piv))
+    n_subj_complete = int(len(piv_complete))
+    n_levels = int(piv_complete.shape[1]) if not piv_complete.empty else len(levels)
+
+    if n_levels < 2 or n_subj_complete < 3:
+        msg = f"重复测量 ANOVA 至少需要 ≥2 个时间/条件水平且 ≥3 名完整受试者（当前 {n_levels} 水平，完整受试者 {n_subj_complete}/{n_subj_total}）"
+        L = [f"# 单因素重复测量方差分析报告（`{args.value}` ~ `{args.within}` | `{args.subject}`）\n", f"> ⚠️ **退化拒绝**：{msg}。\n"]
+        payload = _json_safe({
+            "command": "rm-anova", "value_col": args.value, "within_col": args.within, "subject_col": args.subject,
+            "n_levels": n_levels, "n_subjects_complete": n_subj_complete, "n_subjects_total": n_subj_total,
+            "inferable": False, "degenerate_reason": msg,
+        })
+        return "\n".join(L), payload
+
+    # Check zero variance across all subjects/conditions
+    if float(np.ptp(piv_complete.to_numpy(dtype=float))) == 0.0:
+        msg = "所有完整受试者在全部重复测量水平上的取值完全相同（方差为 0）"
+        L = [f"# 单因素重复测量方差分析报告（`{args.value}` ~ `{args.within}` | `{args.subject}`）\n", f"> ⚠️ **退化拒绝**：{msg}。\n"]
+        payload = _json_safe({
+            "command": "rm-anova", "value_col": args.value, "within_col": args.within, "subject_col": args.subject,
+            "n_levels": n_levels, "n_subjects_complete": n_subj_complete, "n_subjects_total": n_subj_total,
+            "inferable": False, "degenerate_reason": msg,
+        })
+        return "\n".join(L), payload
+
+    complete_subjs = set(piv_complete.index.tolist())
+    df_comp = cell_df[cell_df[args.subject].isin(complete_subjs)].copy()
+
+    L = [f"# 单因素重复测量方差分析报告（`{args.value}` ~ `{args.within}` | 受试者 `{args.subject}`）\n"]
+    if n_subj_complete < n_subj_total:
+        L.append(f"> ℹ️ 完整受试者 $n = {n_subj_complete}$（总受试者 {n_subj_total}，自动剔除含缺失水平的 {n_subj_total - n_subj_complete} 名受试者；若缺失较多建议改用线性混合效应模型 LMM）。\n")
+
+    L.append("## 一、各水平描述性统计\n")
+    L.append("| 水平 | 完整 $n$ | 均值 | 标准差 | 中位数 |")
+    L.append("|---|---|---|---|---|")
+    level_stats = []
+    for lv in levels:
+        if lv not in piv_complete.columns:
+            continue
+        arr = piv_complete[lv].to_numpy(dtype=float)
+        m_v, sd_v, med_v = float(np.mean(arr)), float(np.std(arr, ddof=1)), float(np.median(arr))
+        L.append(f"| {lv} | {len(arr)} | {m_v:.4f} | {sd_v:.4f} | {med_v:.4f} |")
+        level_stats.append({"level": lv, "n": int(len(arr)), "mean": m_v, "sd": sd_v, "median": med_v})
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        rm_tbl = pg.rm_anova(dv=args.value, within=args.within, subject=args.subject, data=df_comp, detailed=True, correction=True)
+    row = rm_tbl.iloc[0]
+    f_val = float(row["F"]) if pd.notna(row.get("F")) else float("nan")
+    df1 = float(row["ddof1"]) if "ddof1" in row else float(row.get("DF", np.nan))
+    df2 = float(row["ddof2"]) if "ddof2" in row else float(rm_tbl.iloc[1]["DF"]) if len(rm_tbl) > 1 and "DF" in rm_tbl.columns else float("nan")
+    p_unc = float(row["p_unc"]) if "p_unc" in row else float(row.get("p-unc", np.nan))
+    p_gg = float(row["p_GG_corr"]) if "p_GG_corr" in row and pd.notna(row["p_GG_corr"]) else (float(row["p-GG-corr"]) if "p-GG-corr" in row and pd.notna(row["p-GG-corr"]) else p_unc)
+    eps = float(row["eps"]) if "eps" in row and pd.notna(row["eps"]) else 1.0
+    w_spher = float(row["W_spher"]) if "W_spher" in row and pd.notna(row["W_spher"]) else (float(row["W-spher"]) if "W-spher" in row and pd.notna(row["W-spher"]) else None)
+    p_spher = float(row["p_spher"]) if "p_spher" in row and pd.notna(row["p_spher"]) else (float(row["p-spher"]) if "p-spher" in row and pd.notna(row["p-spher"]) else None)
+    ng2 = float(row["ng2"]) if "ng2" in row and pd.notna(row["ng2"]) else float("nan")
+    ss_eff = float(row["SS"]) if "SS" in row and pd.notna(row["SS"]) else float("nan")
+    ss_err = float(rm_tbl.iloc[1]["SS"]) if len(rm_tbl) > 1 and "SS" in rm_tbl.columns and pd.notna(rm_tbl.iloc[1]["SS"]) else float("nan")
+    np2 = float(ss_eff / (ss_eff + ss_err)) if (math.isfinite(ss_eff) and math.isfinite(ss_err) and (ss_eff + ss_err) > 0) else ng2
+
+    L.append("\n## 二、主效应与球形度（Greenhouse-Geisser 校正）\n")
+    if w_spher is not None and p_spher is not None:
+        sph_note = "违背球形度假设，主结论采纳 **Greenhouse-Geisser 校正**" if p_spher < 0.05 else "未拒绝球形度假设（仍同步报告 GG 校正供稳健对照）"
+        L.append(f"- **Mauchly 球形度检验**：$W = {w_spher:.4f}$，$p$ {_fmt_p(p_spher)}，Greenhouse-Geisser $\\varepsilon = {eps:.4f}$ → {sph_note}")
+    L.append(f"- **RM-ANOVA 主效应**：$F({df1:g}, {df2:g}) = {f_val:.3f}$，未校正 $p$ {_fmt_p(p_unc)}，**GG 校正 $p_{{\\text{{GG}}}}$ {_fmt_p(p_gg)}**，偏 $\\eta_p^2 = {np2:.3f}$（广义 $\\eta_G^2 = {ng2:.3f}$）")
+
+    friedman_info = None
+    if n_levels >= 3:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fr = pg.friedman(dv=args.value, within=args.within, subject=args.subject, data=df_comp).iloc[0]
+        q_stat = float(fr["Q"])
+        p_fr = float(fr["p_unc"]) if "p_unc" in fr else float(fr["p-unc"])
+        w_kendall = float(fr["W"])
+        friedman_info = {"Q": q_stat, "df": n_levels - 1, "p_value": p_fr, "kendall_w": w_kendall}
+        L.append(f"- **非参稳健对照（Friedman 检验）**：$Q({n_levels - 1}) = {q_stat:.3f}$，$p$ {_fmt_p(p_fr)}，Kendall's $W = {w_kendall:.3f}$")
+
+    posthoc_list = []
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            pw = pg.pairwise_tests(dv=args.value, within=args.within, subject=args.subject, data=df_comp, padjust="bonf", effsize="hedges")
+        L.append("\n## 三、事后两两配对比较（Bonferroni 校正）\n")
+        L.append("| 水平 A | 水平 B | 均值差 (A − B) | $t$ | 校正 $p_{\\text{Bonf}}$ | Hedges' $g$ |")
+        L.append("|---|---|---|---|---|---|")
+        p_col = "p_corr" if "p_corr" in pw.columns else ("p-corr" if "p-corr" in pw.columns else ("p_unc" if "p_unc" in pw.columns else "p-unc"))
+        for _, r in pw.iterrows():
+            a_nm, b_nm = str(r["A"]), str(r["B"])
+            diff_ab = float(piv_complete[a_nm].mean() - piv_complete[b_nm].mean())
+            t_ab = float(r["T"]) if pd.notna(r.get("T")) else float("nan")
+            p_ab = float(r[p_col]) if pd.notna(r.get(p_col)) else float("nan")
+            g_ab = float(r["hedges"]) if pd.notna(r.get("hedges")) else float("nan")
+            L.append(f"| {a_nm} | {b_nm} | {diff_ab:+.4f} | {t_ab:+.3f} | {_fmt_p(p_ab)} | {g_ab:+.3f} |")
+            posthoc_list.append({"A": a_nm, "B": b_nm, "mean_diff": diff_ab, "t": t_ab, "p_bonf": p_ab, "hedges_g": g_ab})
+    except Exception:
+        pass
+
+    payload = _json_safe({
+        "command": "rm-anova",
+        "value_col": args.value,
+        "within_col": args.within,
+        "subject_col": args.subject,
+        "n_levels": n_levels,
+        "n_subjects_complete": n_subj_complete,
+        "n_subjects_total": n_subj_total,
+        "inferable": True,
+        "levels": level_stats,
+        "rm_anova": {
+            "F": f_val, "ddof1": df1, "ddof2": df2,
+            "p_unc": p_unc, "p_gg": p_gg, "eps_gg": eps,
+            "W_spher": w_spher, "p_spher": p_spher,
+            "partial_eta2": np2, "generalized_eta2": ng2,
+        },
+        "friedman": friedman_info,
+        "posthoc_bonf": posthoc_list,
+    })
+    return "\n".join(L), payload
+
+
+def cmd_rm_anova(args) -> str:
+    md, payload = _rm_anova_core(args)
+    if getattr(args, "json_out", None):
+        jp = Path(args.json_out)
+        jp.parent.mkdir(parents=True, exist_ok=True)
+        jp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+    return md
+
+
 def cmd_power(args) -> str:
     md, payload = _power_core(args)
     if getattr(args, "json_out", None):
@@ -1139,6 +1431,23 @@ def main() -> None:
     pr.add_argument("--out", default=None)
     pr.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
 
+    plog = sub.add_parser("logistic", help="二分类 Logistic 回归（OR + 95% CI + LLR + McFadden R² + AUC + Brier + 分离守卫）")
+    plog.add_argument("input")
+    plog.add_argument("--y", required=True, help="二分类 0/1 因变量列名")
+    plog.add_argument("--x", required=True, help="自变量列名，逗号分隔")
+    plog.add_argument("--sheet", default=None)
+    plog.add_argument("--out", default=None)
+    plog.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
+
+    prm = sub.add_parser("rm-anova", help="单因素重复测量 ANOVA（Mauchly 球形度 + GG 校正 + 偏 η² + Friedman + Bonferroni 事后）")
+    prm.add_argument("input")
+    prm.add_argument("--value", required=True, help="因变量列名")
+    prm.add_argument("--within", required=True, help="受试者内重复测量水平列（如 time/condition）")
+    prm.add_argument("--subject", required=True, help="受试者/个体 ID 列")
+    prm.add_argument("--sheet", default=None)
+    prm.add_argument("--out", default=None)
+    prm.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
+
     pp = sub.add_parser("power", help="先验样本量规划 / 敏感性 MDE 分析")
     pp.add_argument("--test", choices=("ttest", "anova"), default="ttest")
     pp.add_argument("--effect", type=float, default=None, help="目标效应量（t检验为 Cohen's d，ANOVA 为 Cohen's f）")
@@ -1157,6 +1466,8 @@ def main() -> None:
         "corr": cmd_corr,
         "crosstab": cmd_crosstab,
         "regress": cmd_regress,
+        "logistic": cmd_logistic,
+        "rm-anova": cmd_rm_anova,
         "power": cmd_power,
     }[args.cmd]
     md = fn(args)

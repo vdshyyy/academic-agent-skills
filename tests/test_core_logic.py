@@ -1128,6 +1128,7 @@ class TestCoreSkillsLogic(unittest.TestCase):
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
+        plt.rcParams["svg.fonttype"] = "none"
 
         fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
         ax.plot([0, 1], [0, 1])
@@ -1460,6 +1461,241 @@ class TestCoreSkillsLogic(unittest.TestCase):
                 rr = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
                 self.assertNotEqual(rr.returncode, 0)
                 self.assertNotIn("Traceback", rr.stderr)
+
+    def test_v320_stat_suite_logistic_oracle_and_degenerates(self):
+        """v3.2.0: stat_suite logistic matches statsmodels OR/CI/AUC & guards non-binary, separation & duplicates."""
+        import numpy as np
+        import pandas as pd
+        import statsmodels.api as sm
+        from sklearn.metrics import roc_auc_score
+
+        ss_cli = str(REPO_ROOT / "skills/stat-test/scripts/stat_suite.py")
+        rng = np.random.default_rng(123)
+        n = 120
+        x1 = rng.normal(0, 1, n)
+        x2 = rng.normal(0, 1, n)
+        prob = 1.0 / (1.0 + np.exp(-( -0.3 + 1.4 * x1 - 0.8 * x2 )))
+        y = (rng.uniform(0, 1, n) < prob).astype(int)
+
+        ref = sm.Logit(y, sm.add_constant(np.column_stack([x1, x2]))).fit(disp=False)
+        ref_or1 = float(np.exp(ref.params[1]))
+        ref_auc = float(roc_auc_score(y, ref.predict(sm.add_constant(np.column_stack([x1, x2])))))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            p_csv = td / "logit.csv"
+            pd.DataFrame({"y": y, "x1": x1, "x2": x2}).to_csv(p_csv, index=False)
+            r = subprocess.run(
+                [sys.executable, ss_cli, "logistic", str(p_csv), "--y", "y", "--x", "x1,x2", "--json-out", str(td / "log.json")],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            j = json.loads((td / "log.json").read_text(encoding="utf-8"))
+            self.assertTrue(j["inferable"])
+            c_x1 = [c for c in j["coefficients"] if c["name"] == "x1"][0]
+            self.assertAlmostEqual(c_x1["odds_ratio"], ref_or1, places=4)
+            self.assertAlmostEqual(j["roc_auc"], ref_auc, places=4)
+            self.assertTrue(0.0 <= j["brier_score"] <= 1.0)
+
+            # Perfect separation must degrade cleanly to inferable=False (rc=0, no crash)
+            p_sep = td / "sep.csv"
+            pd.DataFrame({"y": [0]*10 + [1]*10, "x1": list(range(10)) + list(range(100, 110))}).to_csv(p_sep, index=False)
+            r_sep = subprocess.run(
+                [sys.executable, ss_cli, "logistic", str(p_sep), "--y", "y", "--x", "x1", "--json-out", str(td / "sep.json")],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(r_sep.returncode, 0, r_sep.stderr)
+            self.assertFalse(json.loads((td / "sep.json").read_text(encoding="utf-8"))["inferable"])
+
+            # Non-binary float label (0.5) & duplicate x rejected cleanly
+            p_bad = td / "bad.csv"
+            pd.DataFrame({"y": [0.0, 0.5, 1.0, 1.0], "x1": [1, 2, 3, 4]}).to_csv(p_bad, index=False)
+            for cmd in (
+                [sys.executable, ss_cli, "logistic", str(p_bad), "--y", "y", "--x", "x1"],
+                [sys.executable, ss_cli, "logistic", str(p_csv), "--y", "y", "--x", "x1,x1"],
+            ):
+                rb = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+                self.assertNotEqual(rb.returncode, 0)
+                self.assertNotIn("Traceback", rb.stderr)
+
+    def test_v320_stat_suite_rm_anova_oracle_and_degenerates(self):
+        """v3.2.0: stat_suite rm-anova matches pingouin F/GG-p/np2 & degrades gracefully on <2 levels or constant values."""
+        import numpy as np
+        import pandas as pd
+        import pingouin as pg
+
+        ss_cli = str(REPO_ROOT / "skills/stat-test/scripts/stat_suite.py")
+        rng = np.random.default_rng(77)
+        rows = []
+        for s in range(1, 16):
+            base = rng.normal(50, 6)
+            rows.append({"subj": f"S{s}", "time": "T0", "score": base + rng.normal(0, 1.5)})
+            rows.append({"subj": f"S{s}", "time": "T1", "score": base + 5.0 + rng.normal(0, 1.5)})
+            rows.append({"subj": f"S{s}", "time": "T2", "score": base + 9.5 + rng.normal(0, 1.5)})
+        df_rm = pd.DataFrame(rows)
+        ref = pg.rm_anova(dv="score", within="time", subject="subj", data=df_rm, detailed=True, correction=True).iloc[0]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            p_rm = td / "rm.csv"
+            df_rm.to_csv(p_rm, index=False)
+            r = subprocess.run(
+                [sys.executable, ss_cli, "rm-anova", str(p_rm), "--value", "score", "--within", "time", "--subject", "subj", "--json-out", str(td / "rm.json")],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            j = json.loads((td / "rm.json").read_text(encoding="utf-8"))
+            self.assertTrue(j["inferable"])
+            self.assertAlmostEqual(j["rm_anova"]["F"], float(ref["F"]), places=4)
+            self.assertLess(j["rm_anova"]["p_gg"], 0.001)
+            self.assertEqual(len(j["posthoc_bonf"]), 3)
+            self.assertIsNotNone(j["friedman"])
+
+            # Constant values degrade gracefully (inferable=False, rc=0)
+            p_c = td / "rm_const.csv"
+            pd.DataFrame({
+                "subj": ["S1", "S1", "S2", "S2", "S3", "S3"],
+                "time": ["T0", "T1", "T0", "T1", "T0", "T1"],
+                "score": [5.0] * 6,
+            }).to_csv(p_c, index=False)
+            rc = subprocess.run(
+                [sys.executable, ss_cli, "rm-anova", str(p_c), "--value", "score", "--within", "time", "--subject", "subj", "--json-out", str(td / "rmc.json")],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(rc.returncode, 0, rc.stderr)
+            self.assertFalse(json.loads((td / "rmc.json").read_text(encoding="utf-8"))["inferable"])
+
+    def test_v320_office_word_nondestructive_edit_chain(self):
+        """v3.2.0: office-word unpack -> comment -> pack --original -> validate roundtrip passes OOXML XSD."""
+        import zipfile
+        ow_dir = REPO_ROOT / "skills/office-word"
+        if not (ow_dir / "node_modules/docx").is_dir():
+            self.skipTest("office-word node_modules absent")
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            p_md = td / "src.md"
+            p_md.write_text("# 无损编辑测试\n\n正文段落一。\n\nAI 使用声明：无。\n", encoding="utf-8")
+            p_orig = td / "orig.docx"
+            r0 = subprocess.run(["node", str(ow_dir / "scripts/new_doc.js"), str(p_md), str(p_orig)], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r0.returncode, 0, r0.stderr)
+
+            unpacked = td / "unpacked"
+            r1 = subprocess.run([sys.executable, str(ow_dir / "scripts/office/unpack.py"), str(p_orig), str(unpacked)], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+            self.assertTrue((unpacked / "word/document.xml").is_file())
+
+            r2 = subprocess.run([sys.executable, str(ow_dir / "scripts/comment.py"), str(unpacked), "0", "Review note"], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+            self.assertTrue((unpacked / "word/comments.xml").is_file())
+
+            p_out = td / "repacked.docx"
+            r3 = subprocess.run([sys.executable, str(ow_dir / "scripts/office/pack.py"), str(unpacked), str(p_out), "--original", str(p_orig)], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r3.returncode, 0, r3.stdout + r3.stderr)
+            with zipfile.ZipFile(p_out) as zf:
+                self.assertIn("word/comments.xml", zf.namelist())
+                self.assertIn("Review note", zf.read("word/comments.xml").decode("utf-8"))
+
+            r4 = subprocess.run([sys.executable, str(ow_dir / "scripts/office/validate.py"), str(p_out)], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r4.returncode, 0, r4.stdout + r4.stderr)
+
+    def test_v320_office_ppt_tpl_build_pptx_end_to_end(self):
+        """v3.2.0: office-ppt-tpl build_pptx.py selects slides, replaces text cleanly, and --strict blocks expected_text mismatch."""
+        from pptx import Presentation
+        from pptx.util import Inches
+
+        bp_script = str(REPO_ROOT / "skills/office-ppt-tpl/scripts/build_pptx.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            tpl_p = td / "tpl.pptx"
+            prs = Presentation()
+            blank = prs.slide_layouts[6]
+            s1 = prs.slides.add_slide(blank)
+            tb1 = s1.shapes.add_textbox(Inches(1), Inches(1), Inches(6), Inches(1))
+            tb1.text_frame.text = "PLACEHOLDER_TITLE"
+            sid1 = tb1.shape_id
+            s2 = prs.slides.add_slide(blank)
+            tb2 = s2.shapes.add_textbox(Inches(1), Inches(1), Inches(6), Inches(1))
+            tb2.text_frame.text = "DROP_ME"
+            prs.save(str(tpl_p))
+
+            edits_ok = td / "edits_ok.json"
+            edits_ok.write_text(json.dumps({
+                "selected_slides": [1],
+                "edits": [{"slide": 1, "address": {"shape_id": sid1, "paragraph": 0, "run": 0}, "expected_text": "PLACEHOLDER_TITLE", "new_text": "2026 研究汇报"}],
+            }, ensure_ascii=False), encoding="utf-8")
+            out_p = td / "out.pptx"
+            r_ok = subprocess.run([sys.executable, bp_script, str(tpl_p), str(edits_ok), str(out_p), "--strict"], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
+            prs_out = Presentation(str(out_p))
+            self.assertEqual(len(prs_out.slides), 1)
+            texts = [sh.text for sh in prs_out.slides[0].shapes if sh.has_text_frame]
+            self.assertIn("2026 研究汇报", texts)
+
+            # --strict MUST reject mismatched expected_text
+            edits_bad = td / "edits_bad.json"
+            edits_bad.write_text(json.dumps({
+                "selected_slides": [1],
+                "edits": [{"slide": 1, "address": {"shape_id": sid1, "paragraph": 0, "run": 0}, "expected_text": "WRONG_TEXT", "new_text": "X"}],
+            }), encoding="utf-8")
+            r_bad = subprocess.run([sys.executable, bp_script, str(tpl_p), str(edits_bad), str(td / "bad.pptx"), "--strict"], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r_bad.returncode, 0)
+
+    def test_v320_math_coder_figure_audit_and_repro_manifest(self):
+        """v3.2.0: math-coder figure_audit.py and repro_manifest.py validate PNG/SVG assets and SHA-256 manifest."""
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        plt.rcParams["svg.fonttype"] = "none"
+
+        fa = _load_module("figure_audit_v320", "skills/math-coder/scripts/figure_audit.py")
+        rm = _load_module("repro_manifest_v320", "skills/math-coder/scripts/repro_manifest.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            fig_dir = td / "figures"
+            fig_dir.mkdir()
+            for stem in ("raw_q1_dist", "process_q1_iter", "result_q1_opt"):
+                fig, ax = plt.subplots(figsize=(4, 3), dpi=300)
+                ax.plot([0, 1], [0, 1])
+                ax.set_title(stem)
+                fig.savefig(fig_dir / f"{stem}.png", dpi=300)
+                fig.savefig(fig_dir / f"{stem}.svg")
+                plt.close(fig)
+            rep = fa.audit_figure_directory(fig_dir, min_dpi=300, require_categories=True, min_per_category=1, questions=("q1",))
+            self.assertTrue(rep["ok"], f"figure_audit failed unexpectedly: {rep}")
+
+            # Verify repro_manifest computes exact SHA-256 & isolates SKILL_ROOT
+            inp = td / "input.csv"
+            inp.write_text("a,b\n1,2\n", encoding="utf-8")
+            man = rm.build_manifest([inp], seed=42, parameters={"alpha": 0.05}, command="python solve.py", packages=["numpy"])
+            self.assertEqual(man["random_seed"], 42)
+            self.assertEqual(len(man["input_files"]), 1)
+            self.assertEqual(len(man["input_files"][0]["sha256"]), 64)
+            out_path = rm.resolve_output(td, "results/manifest.json")
+            self.assertTrue(str(out_path).endswith("manifest.json"))
+
+    def test_v320_math_shared_paper_format_and_no_nested_skill_md(self):
+        """v3.2.0: math-shared paper_format.py builds/validates docx AND shared libraries contain zero nested SKILL.md."""
+        # Assert silent shared libraries contain ZERO nested SKILL.md files
+        nested = list((REPO_ROOT / "skills/math-shared").rglob("SKILL.md")) + list((REPO_ROOT / "skills/viz-shared").rglob("SKILL.md"))
+        self.assertEqual(nested, [], f"Silent shared libraries must not contain nested SKILL.md: {nested}")
+        # Verify renamed GUIDE.md files exist
+        self.assertTrue((REPO_ROOT / "skills/math-shared/tools/latex/GUIDE.md").is_file())
+        self.assertTrue((REPO_ROOT / "skills/math-shared/tools/paper_search/GUIDE.md").is_file())
+
+        # Smoke test paper_format.py validate CLI on a real .docx
+        pf_script = str(REPO_ROOT / "skills/math-shared/scripts/paper_tools/paper_format.py")
+        from docx import Document
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            p_doc = td / "sample.docx"
+            doc = Document()
+            doc.add_heading("测试论文题目", level=0)
+            doc.add_paragraph("摘要：本测试用于验证 paper_format.py 的基础结构检查。")
+            doc.add_paragraph("关键词：测试；结构校验")
+            doc.save(str(p_doc))
+            r = subprocess.run([sys.executable, pf_script, "validate", str(p_doc), "--contest", "cumcm", "--rendered-pages", "1"], capture_output=True, text=True, encoding="utf-8")
+            self.assertIn(r.returncode, (0, 1), r.stderr)
+            self.assertNotIn("Traceback", r.stderr)
 
     def test_doctor_json_output(self):
         """doctor.py --json must always emit valid structured JSON without crashing."""

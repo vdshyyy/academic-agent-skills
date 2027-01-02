@@ -192,13 +192,20 @@ def run_checks() -> Dict[str, Any]:
         None if br_ok else "Install Google Chrome or Microsoft Edge for plot-diagram 300 DPI PNG export",
     )
 
-    # 7. Optional WolframScript
+    # 7. Optional WolframScript & AnySearch API key
     wl = shutil.which("wolframscript")
     add(
         "Optional",
         "wolframscript (for plot-wolfram)",
         "OK" if wl else "OPT",
         "available" if wl else "not installed (only needed for plot-wolfram)",
+    )
+    has_anysearch = bool(os.environ.get("ANYSEARCH_API_KEY", "").strip())
+    add(
+        "Optional",
+        "ANYSEARCH_API_KEY (for paper_search)",
+        "OK" if has_anysearch else "OPT",
+        "configured" if has_anysearch else "not set (OpenAlex works keyless; set ANYSEARCH_API_KEY for dual-engine search)",
     )
 
     has_fail = any(r["status"] == "FAIL" for r in results)

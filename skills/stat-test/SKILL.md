@@ -1,6 +1,6 @@
 ---
 name: stat-test
-description: 科研统计推断全流程（stat_suite.py 7 大子命令：compare2/paired/anova/corr/crosstab/regress/power）：前提诊断、Welch/HC3/同时 CI、有符号效应量与 95% CI、退化边界保护、SHA-256 JSON 交接与规范论文汇报。Invoke when 做假设检验、两组/配对/多组对比、相关、卡方/Fisher、回归诊断或功效分析。Do NOT use for 脏表清洗（stat-clean）、诊断绘图（plot-sci）或数模全流程（math-modeler）。
+description: 科研统计推断全流程（stat_suite.py 9 大子命令：compare2/paired/anova/rm-anova/corr/crosstab/regress/logistic/power）：前提诊断、Welch/GG/HC3/同时 CI、有符号效应量与 OR 95% CI、退化边界保护、SHA-256 JSON 交接与规范论文汇报。Invoke when 做假设检验、两组/配对/多组/重复测量对比、相关、卡方/Fisher、线性/Logistic回归或功效分析。Do NOT use for 脏表清洗（stat-clean）、诊断绘图（plot-sci）或数模全流程（math-modeler）。
 license: MIT (adapted from K-Dense-AI/scientific-agent-skills for Python 3.10+ & Chinese academic workflow)
 ---
 
@@ -32,33 +32,39 @@ license: MIT (adapted from K-Dense-AI/scientific-agent-skills for Python 3.10+ &
 
 ## 三、内置脚本直接开跑
 
-设技能根目录 `$ST = "<SKILLS_DIR>\stat-test"`：
+设技能目录 `ST="<SKILLS_DIR>/stat-test"`（单文件零安装脚本直跑设计，便于跨环境独立调用）：
 
-### 1. 一键全流程 CLI：`scripts/stat_suite.py`（自动假设诊断 + 检验 + 效应量 + Markdown 三线表 + `--json-out` 结构化交接）
+### 1. 一键全流程 CLI：`scripts/stat_suite.py`（9 大子命令 + 自动假设诊断 + 效应量/OR + Markdown 三线表 + `--json-out`）
 > **跨模块交接铁律**：凡是下游还要画图（`plot-editorial` / `plot-sci`）或写入论文冻结账本（`results/frozen_numbers.json`），**务必加 `--json-out <path>`** 导出严格结构化 JSON，下游直接读取该 JSON，严禁手抄或从 Markdown 正则反抠数值、严禁重复计算。
 
-```powershell
-# 两组独立比较（自动跑正态/方差诊断 + Welch t + 有符号 Cohen's d 及其 95% CI + Mann-Whitney 稳健对照 + BF10）
-python "$ST\scripts\stat_suite.py" compare2 data.csv --value 得分 --group 组别 --out results/stat_report.md --json-out results/stat_result.json
+```bash
+# 两组独立比较（正态/方差诊断 + Welch t + 有符号 Cohen's d & 95% CI + Mann-Whitney + BF10）
+python "$ST/scripts/stat_suite.py" compare2 data.csv --value 得分 --group 组别 --out results/stat_report.md --json-out results/stat_result.json
 
-# 配对样本前后测比较（差值正态诊断 + 配对 t 全精度 95% CI + 有符号 Cohen's dz + Wilcoxon 稳健对照，支持直连 plot_cli.py dumbbell）
-python "$ST\scripts\stat_suite.py" paired data.csv --pre 前测 --post 后测 --out results/paired_report.md --json-out results/paired_result.json
+# 配对样本前后测比较（配对 t 全精度 95% CI + Cohen's dz + Wilcoxon，直连 plot_cli.py dumbbell）
+python "$ST/scripts/stat_suite.py" paired data.csv --pre 前测 --post 后测 --out results/paired_report.md --json-out results/paired_result.json
 
-# 多组独立比较（自动跑方差齐性 + Welch ANOVA + Games-Howell/Tukey 同时 95% CI + 偏 η² + Kruskal-Wallis 对照）
-python "$ST\scripts\stat_suite.py" anova data.csv --value 得分 --group 方案 --out results/anova_report.md --json-out results/anova_result.json
+# 多组独立比较（Welch ANOVA + 预指定 Games-Howell 同时 95% CI + 偏 η² + Kruskal-Wallis）
+python "$ST/scripts/stat_suite.py" anova data.csv --value 得分 --group 方案 --out results/anova_report.md --json-out results/anova_result.json
 
-# 双变量相关分析（Pearson r + Fisher z 95% CI + Spearman ρ 稳健对照 + 常量/小样本守卫）
-python "$ST\scripts\stat_suite.py" corr data.csv --x 投入 --y 产出 --out results/corr_report.md --json-out results/corr_result.json
+# 单因素重复测量 ANOVA（Mauchly 球形度 + Greenhouse-Geisser 校正 + 偏 η² + Friedman + Bonferroni 事后）
+python "$ST/scripts/stat_suite.py" rm-anova long.csv --value 得分 --within 时点 --subject 受试者ID --out results/rm_report.md --json-out results/rm_result.json
 
-# 分类变量列联表独立性检验（Pearson χ² + 期望频数预警 + 2×2 Fisher 精确检验 + Cramér's V & OR 95% CI）
-python "$ST\scripts\stat_suite.py" crosstab data.csv --row 干预组 --col 是否有效 --out results/crosstab_report.md --json-out results/crosstab_result.json
+# 双变量相关分析（Pearson r + Fisher z 95% CI + Spearman ρ）
+python "$ST/scripts/stat_suite.py" corr data.csv --x 投入 --y 产出 --out results/corr_report.md --json-out results/corr_result.json
 
-# 多元线性回归与完整诊断（OLS + HC3 稳健标准误对照 + Koenker BP 异方差 + VIF 表 + 可选 --ordered 跑 DW，支持直连 plot_cli.py forest）
-python "$ST\scripts\stat_suite.py" regress data.csv --y 综合得分 --x 年龄,月收入,转化率 --out results/reg_report.md --json-out results/reg_result.json
+# 分类变量列联表独立性检验（Pearson χ² + 2×2 Fisher 精确 / R×C 蒙特卡洛精确 + Cramér's V & OR）
+python "$ST/scripts/stat_suite.py" crosstab data.csv --row 干预组 --col 是否有效 --out results/crosstab_report.md --json-out results/crosstab_result.json
+
+# 多元线性回归与诊断（OLS + HC3 稳健标准误 + Koenker BP + VIF + 可选 --ordered DW，直连 plot_cli.py forest）
+python "$ST/scripts/stat_suite.py" regress data.csv --y 综合得分 --x 年龄,月收入,转化率 --out results/reg_report.md --json-out results/reg_result.json
+
+# 二分类 Logistic 回归（OR + 95% CI + Wald/LR p + McFadden 伪 R² + ROC-AUC + Brier 校准 + 完全分离拦截）
+python "$ST/scripts/stat_suite.py" logistic data.csv --y 是否复发 --x 年龄,指标A,指标B --out results/logit_report.md --json-out results/logit_result.json
 
 # 先验样本量与敏感性功效分析（t 检验 / ANOVA）
-python "$ST\scripts\stat_suite.py" power --test ttest --effect 0.5 --power 0.8 --json-out results/power_result.json
-python "$ST\scripts\stat_suite.py" power --test ttest --n 50 --power 0.8   # 已知每组 n=50，反推最小可检出效应量 MDE
+python "$ST/scripts/stat_suite.py" power --test ttest --effect 0.5 --power 0.8 --json-out results/power_result.json
+python "$ST/scripts/stat_suite.py" power --test ttest --n 50 --power 0.8   # 反推最小可检出效应量 MDE
 ```
 
 ### 2. Python 模块化前提诊断：`scripts/assumption_checks.py`

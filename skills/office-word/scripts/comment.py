@@ -139,9 +139,6 @@ def _ensure_comment_relationships(unpacked_dir: Path) -> None:
     if not rels_path.exists():
         return
 
-    if _has_relationship(rels_path, "comments.xml"):
-        return  
-
     dom = defusedxml.minidom.parseString(rels_path.read_text(encoding="utf-8"))
     root = dom.documentElement
     next_rid = _get_next_rid(rels_path)
@@ -165,24 +162,26 @@ def _ensure_comment_relationships(unpacked_dir: Path) -> None:
         ),
     ]
 
+    changed = False
     for rel_type, target in rels:
+        if _has_relationship(rels_path, target):
+            continue
         rel = dom.createElement("Relationship")
         rel.setAttribute("Id", f"rId{next_rid}")
         rel.setAttribute("Type", rel_type)
         rel.setAttribute("Target", target)
-        root.appendChild(rel)  
+        root.appendChild(rel)
         next_rid += 1
+        changed = True
 
-    rels_path.write_bytes(dom.toxml(encoding="UTF-8"))
+    if changed:
+        rels_path.write_bytes(dom.toxml(encoding="UTF-8"))
 
 
 def _ensure_comment_content_types(unpacked_dir: Path) -> None:
     ct_path = unpacked_dir / "[Content_Types].xml"
     if not ct_path.exists():
         return
-
-    if _has_content_type(ct_path, "/word/comments.xml"):
-        return  
 
     dom = defusedxml.minidom.parseString(ct_path.read_text(encoding="utf-8"))
     root = dom.documentElement
@@ -206,13 +205,18 @@ def _ensure_comment_content_types(unpacked_dir: Path) -> None:
         ),
     ]
 
+    changed = False
     for part_name, content_type in overrides:
+        if _has_content_type(ct_path, part_name):
+            continue
         override = dom.createElement("Override")
         override.setAttribute("PartName", part_name)
         override.setAttribute("ContentType", content_type)
-        root.appendChild(override)  
+        root.appendChild(override)
+        changed = True
 
-    ct_path.write_bytes(dom.toxml(encoding="UTF-8"))
+    if changed:
+        ct_path.write_bytes(dom.toxml(encoding="UTF-8"))
 
 
 def add_comment(
@@ -231,11 +235,10 @@ def add_comment(
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     comments = word / "comments.xml"
-    first_comment = not comments.exists()
-    if first_comment:
+    if not comments.exists():
         shutil.copy(TEMPLATE_DIR / "comments.xml", comments)
-        _ensure_comment_relationships(Path(unpacked_dir))
-        _ensure_comment_content_types(Path(unpacked_dir))
+    _ensure_comment_relationships(Path(unpacked_dir))
+    _ensure_comment_content_types(Path(unpacked_dir))
     _append_xml(
         comments,
         "w:comments",

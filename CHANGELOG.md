@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to `vdshyyy/academic-workbench-skills` are documented here.
+
+## [v3.2.0] — 2027-01-02
+### Architecture, Advanced Stats & Blind-Spot Testing
+- **Zero Nested `SKILL.md` in Shared Libraries**: Renamed `skills/math-shared/tools/{latex,paper_search}/SKILL.md` to `GUIDE.md`, repaired 2 relative doc links, and added explicit architecture rationale notes (`equations.py` reserved for Pandoc LaTeX→Word conversion; single-file zero-install CLI scripts; on-demand `math-shared/assets/`).
+- **9-Subcommand Statistical Suite (`stat_suite.py`)**: Added `logistic` (binary Logistic regression with OR + 95% CI, Wald/LR $p$, McFadden $R^2$, ROC-AUC, Brier score & separation/degeneracy guards) and `rm-anova` (within-subject repeated-measures ANOVA with Mauchly sphericity, Greenhouse-Geisser correction, partial $\eta_p^2$, Friedman backup & Bonferroni post-hoc).
+- **Long `SKILL.md` Slimming**: Offloaded detailed catalogs/recipes from `plot-editorial/SKILL.md` (21.6 KB → ~4.5 KB) and `plot-wolfram/SKILL.md` (254 lines → ~55 lines) into `references/`; added optional `ANYSEARCH_API_KEY` check in `doctor.py`.
+- **Dogfooded Architecture Diagram & Optimized Previews**: Generated `docs/previews/architecture_17plus2.png` using our own `plot-diagram` (`layered_pipeline`) engine and embedded it in `README.md`; optimized `docs/previews/` PNG assets for fast repo cloning.
+- **Test Blind-Spot Closure (34 → 40 Tests) + Flagship PDE CI**: Added unit tests for `logistic`, `rm-anova`, `office-word` non-destructive edit chain (`unpack`/`comment`/`pack`/`validate`), `office-ppt-tpl/build_pptx.py`, `math-coder/{figure_audit,repro_manifest}.py`, and `math-shared/paper_format.py`; integrated `examples/cumcm2026_a_drying --mode synthetic` into GitHub Actions CI.
+
+## [v3.1.3] — 2027-01-02
+- Fixed `new_doc.js` pipe-table cell splitting inside `$...$` math (e.g. `|y_i - \hat{y}_i|`), fenced code blocks, blockquotes, ordered lists, `*italic*`, `.gif`/`.bmp` dimensions, and currency `$100` to `$200` protection.
+- Fixed `audit_paper.py` cross-module `.docx` contracts (OMML scientific notation `1.5×10−5` + `<w:tr>` table-row joining for table-only metrics).
+- Hardened `stat-clean` leading-zero ID preservation, strict thousands comma validation (`12,5` never 10x), accounting negatives `($350.00)`, pandas 2.x/3.x `parse_datetime_safe` mixed-timezone handling, `Inf` winsorization, and `leakage_audit.py` reverse time-travel detection.
+- Hardened `plot_cli.py` (`roc-pr` float/Inf guard, `reg-diag` collinearity/degeneracy, `ranked-bar`/`tornado`/`heatmap` Inf/empty guards) and `stat_suite.py` duplicate-column rejection (`compare2`/`anova`/`crosstab`); 34 tests.
+
+## [v3.1.2] — 2027-01-02
+- Closed Matplotlib mathtext missing-glyph QA blind spot (`viz_core.py` & `editorial_viz.py`) and eliminated Chinese tofu boxes on `plot_cli.py reg-diag` panel c.
+- Fixed `new_doc.js` bullet/table bold & code leaks, bold+inline-math `<w:b/>` preservation, unnumbered display formula `()`, short-doc chapter page breaks, and default template encoding.
+- Added `Inf` guards across `make_report.py`, `paired`/`corr`, negative currency parsing (`-$350.00`), date exclusion in `--impute-categorical mode`, high-offset near-perfect OLS degradation, `audit_paper.py` math-symbol false-positive fix (`M1/P1/W1`), mixed numbering, and scientific notation; 31 tests.
+
+## [v3.1.1] — 2027-01-02
+- Hardened 21 adversarial edge cases across `stat-clean`, `stat-test`, `viz-shared`, `plot-ml` (`ml8`/`ml10` 0 warnings), `math-reviewer`, and `office-word` (`\binom`/`\min`/`\prod` OMML + offline Dublin Core/W3C XSD resolver); 28 tests.
+
+## [v3.1.0] — 2027-01-02
+- Added `paired`, `corr`, `crosstab` to `stat_suite.py`; added `heatmap`, `forest`, `dumbbell`, `grouped-bar` to `plot_cli.py` (12 real-data subcommands); added `requirements.txt` & profile-based `install_skills.py`; unified `editorial_viz.py` onto `viz_core.py` and slimmed all 17 `SKILL.md` descriptions by 49.6%; 25 tests.
+
+## [v3.0.0 – v3.0.2] — 2027-01-01
+- Renamed repository to `academic-workbench-skills` with explicit Human-in-the-Loop Scope & Non-Goals; shipped reproducible PDE moving-boundary showcase (`examples/cumcm2026_a_drying --mode synthetic`), 6-stage Office E2E demo (`examples/quick_demo`), dual-OS CI, simultaneous studentized-range ANOVA CIs, full-precision Welch CIs, and SHA-256 `data_signature` cross-module verification.
