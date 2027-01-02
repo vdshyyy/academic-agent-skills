@@ -1400,6 +1400,225 @@ def cmd_rm_anova(args) -> str:
     return md
 
 
+def _run_unit_root_pair(y: np.ndarray, regression: str = "c") -> Dict:
+    """Run paired ADF (H0: unit root) + KPSS (H0: stationary) tests with 4-quadrant verdict."""
+    from statsmodels.tsa.stattools import adfuller, kpss
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        adf_stat, adf_p, adf_lag, adf_nobs, adf_crit, _ = adfuller(y, regression=regression, autolag="AIC")
+        kpss_stat, kpss_p, kpss_lags, kpss_crit = kpss(y, regression=regression, nlags="auto")
+
+    adf_rej = bool(adf_p < 0.05)
+    kpss_rej = bool(kpss_p < 0.05)
+    kpss_bound = "<=0.01" if kpss_p <= 0.0100001 else (">=0.10" if kpss_p >= 0.0999999 else "exact")
+
+    if adf_rej and not kpss_rej:
+        verdict = "stationary"
+        verdict_zh = "平稳序列（ADF 拒绝单位根且 KPSS 未拒绝平稳）"
+    elif (not adf_rej) and kpss_rej:
+        verdict = "non_stationary"
+        verdict_zh = "非平稳 / 单位根序列（ADF 未拒绝单位根且 KPSS 拒绝平稳）"
+    elif adf_rej and kpss_rej:
+        verdict = "difference_or_trend_stationary"
+        verdict_zh = "双拒绝（提示趋势平稳、分数阶差分或存在结构突变，建议核查 --regression ct 与断点）"
+    else:
+        verdict = "inconclusive"
+        verdict_zh = "双未拒绝（检验功效偏低或样本偏短，建议结合 ACF 衰减速度审慎定阶）"
+
+    return {
+        "regression": regression,
+        "adf": {
+            "stat": float(adf_stat),
+            "p_value": float(adf_p),
+            "used_lag": int(adf_lag),
+            "nobs": int(adf_nobs),
+            "crit_1pct": float(adf_crit["1%"]),
+            "crit_5pct": float(adf_crit["5%"]),
+            "crit_10pct": float(adf_crit["10%"]),
+            "reject_05": adf_rej,
+        },
+        "kpss": {
+            "stat": float(kpss_stat),
+            "p_value": float(kpss_p),
+            "p_bound": kpss_bound,
+            "lags": int(kpss_lags),
+            "crit_1pct": float(kpss_crit["1%"]),
+            "crit_5pct": float(kpss_crit["5%"]),
+            "crit_10pct": float(kpss_crit["10%"]),
+            "reject_05": kpss_rej,
+        },
+        "verdict": verdict,
+        "verdict_zh": verdict_zh,
+    }
+
+
+def _ts_diag_core(args) -> Tuple[str, Dict]:
+    from statsmodels.stats.diagnostic import acorr_ljungbox
+    from statsmodels.tsa.stattools import acf, pacf
+
+    df_raw = _load(Path(args.input), args.sheet)
+    if args.value not in df_raw.columns:
+        raise ValueError(f"列不存在: {args.value}")
+    if args.time and args.time not in df_raw.columns:
+        raise ValueError(f"时间列不存在: {args.time}")
+
+    time_warnings: List[str] = []
+    df = df_raw[[args.time, args.value]].copy() if args.time else df_raw[[args.value]].copy()
+    if args.time:
+        t_parsed = pd.to_datetime(df[args.time], errors="coerce")
+        if int(t_parsed.notna().sum()) >= max(3, int(len(df) * 0.8)):
+            df["_sort_key"] = t_parsed
+        else:
+            df["_sort_key"] = pd.to_numeric(df[args.time], errors="coerce")
+        if df["_sort_key"].notna().any():
+            if not df["_sort_key"].dropna().is_monotonic_increasing:
+                df = df.sort_values("_sort_key", kind="mergesort").reset_index(drop=True)
+                time_warnings.append("已按时间列自动升序重排")
+            n_dup_t = int(df["_sort_key"].dropna().duplicated().sum())
+            if n_dup_t > 0:
+                time_warnings.append(f"时间列存在 {n_dup_t} 条重复时间戳，请核对是否混入多实体面板")
+        df = df.drop(columns=["_sort_key"])
+
+    raw_n = len(df)
+    y_num = pd.to_numeric(df[args.value], errors="coerce").replace([np.inf, -np.inf], np.nan)
+    n_missing = int(y_num.isna().sum())
+    df_clean = df.loc[y_num.notna()].copy()
+    df_clean[args.value] = y_num.loc[y_num.notna()].astype(float)
+    y = df_clean[args.value].to_numpy(dtype=float)
+    n = len(y)
+
+    sig_cols = ([args.time] if args.time else []) + [args.value]
+    data_sig = _compute_table_fingerprint(df_clean, sig_cols, schema="ts_diag_cols_sha256_v1")
+
+    L = [f"# 时间序列平稳性与自相关诊断报告：`{args.value}`\n"]
+    L.append(f"- **有效序列长度**：$T = {n}$（原始 {raw_n} 行，剔除缺失/非有限值 {n_missing} 行）")
+    if time_warnings:
+        for tw in time_warnings:
+            L.append(f"- ⚠️ **时间顺序提醒**：{tw}")
+
+    if n < 10:
+        msg = f"有效观测数 T={n} < 10，样本过短无法执行 ADF/KPSS 与 Ljung-Box 诊断。"
+        L.append(f"\n> ⚠️ **退化拒绝推断**：{msg}")
+        payload = _json_safe({
+            "command": "ts-diag", "value_col": args.value, "time_col": args.time,
+            "n": n, "n_missing": n_missing, "data_signature": data_sig,
+            "inferable": False, "reason": "insufficient_observations", "warnings": time_warnings,
+        })
+        return "\n".join(L), payload
+
+    y_std = float(np.std(y, ddof=1))
+    if y_std == 0.0:
+        msg = f"序列 `{args.value}` 为零方差常量（恒等于 {float(y[0]):.4f}），拒绝执行单位根与自相关检验。"
+        L.append(f"\n> ⚠️ **退化拒绝推断**：{msg}")
+        payload = _json_safe({
+            "command": "ts-diag", "value_col": args.value, "time_col": args.time,
+            "n": n, "n_missing": n_missing, "mean": float(y[0]), "sd": 0.0,
+            "data_signature": data_sig, "inferable": False, "reason": "constant_series", "warnings": time_warnings,
+        })
+        return "\n".join(L), payload
+
+    level_res = _run_unit_root_pair(y, regression=args.regression)
+    diff1_res = None
+    recommended_d: Optional[int] = 0 if level_res["verdict"] == "stationary" else None
+
+    if level_res["verdict"] != "stationary" and n >= 12:
+        dy = np.diff(y)
+        if float(np.std(dy, ddof=1)) > 0.0:
+            diff1_res = _run_unit_root_pair(dy, regression="c")
+            if diff1_res["verdict"] == "stationary":
+                recommended_d = 1
+            elif level_res["verdict"] == "non_stationary":
+                recommended_d = 2 if diff1_res["verdict"] == "non_stationary" else 1
+
+    max_lag_default = min(10, max(1, n // 5))
+    max_lag = int(args.lags) if args.lags is not None else max_lag_default
+    max_lag = max(1, min(max_lag, max(1, n // 2 - 2)))
+
+    lb_df = acorr_ljungbox(y, lags=list(range(1, max_lag + 1)), return_df=True)
+    lb_rows = [
+        {"lag": int(lag), "lb_stat": float(row["lb_stat"]), "p_value": float(row["lb_pvalue"])}
+        for lag, row in lb_df.iterrows()
+    ]
+    lb_final = lb_rows[-1]
+    is_white_noise = bool(lb_final["p_value"] >= 0.05)
+
+    acf_vals = acf(y, nlags=max_lag, fft=False)
+    pacf_vals = pacf(y, nlags=max_lag, method="ywm")
+    band_95 = 1.96 / math.sqrt(n)
+    sig_acf = [i for i in range(1, len(acf_vals)) if abs(float(acf_vals[i])) > band_95]
+    sig_pacf = [i for i in range(1, len(pacf_vals)) if abs(float(pacf_vals[i])) > band_95]
+
+    L.append(f"- **描述统计**：均值 = {float(np.mean(y)):.4f}，标准差 = {y_std:.4f}，范围 = [{float(np.min(y)):.4f}, {float(np.max(y)):.4f}]")
+    L.append("\n## 一、双检验平稳性诊断（ADF × KPSS）\n")
+    L.append("| 序列 | 检验 | 统计量 | $p$ 值 | 滞后阶 | 5% 临界值 | 结论 |")
+    L.append("|---|---|---|---|---|---|---|")
+    a_l, k_l = level_res["adf"], level_res["kpss"]
+    kp_str = f"{k_l['p_value']:.4f} ({k_l['p_bound']})" if k_l["p_bound"] != "exact" else _fmt_p(k_l["p_value"])
+    L.append(f"| 原序列 $y_t$ (`{args.regression}`) | ADF ($H_0$: 单位根) | {a_l['stat']:.3f} | {_fmt_p(a_l['p_value'])} | {a_l['used_lag']} | {a_l['crit_5pct']:.3f} | {'拒绝 $H_0$' if a_l['reject_05'] else '未拒绝'} |")
+    L.append(f"| 原序列 $y_t$ (`{args.regression}`) | KPSS ($H_0$: 平稳) | {k_l['stat']:.3f} | {kp_str} | {k_l['lags']} | {k_l['crit_5pct']:.3f} | {'拒绝 $H_0$' if k_l['reject_05'] else '未拒绝'} |")
+    if diff1_res is not None:
+        a_d, k_d = diff1_res["adf"], diff1_res["kpss"]
+        kpd_str = f"{k_d['p_value']:.4f} ({k_d['p_bound']})" if k_d["p_bound"] != "exact" else _fmt_p(k_d["p_value"])
+        L.append(f"| 一阶差分 $\\Delta y_t$ (`c`) | ADF ($H_0$: 单位根) | {a_d['stat']:.3f} | {_fmt_p(a_d['p_value'])} | {a_d['used_lag']} | {a_d['crit_5pct']:.3f} | {'拒绝 $H_0$' if a_d['reject_05'] else '未拒绝'} |")
+        L.append(f"| 一阶差分 $\\Delta y_t$ (`c`) | KPSS ($H_0$: 平稳) | {k_d['stat']:.3f} | {kpd_str} | {k_d['lags']} | {k_d['crit_5pct']:.3f} | {'拒绝 $H_0$' if k_d['reject_05'] else '未拒绝'} |")
+
+    L.append(f"\n- **原序列综合判定**：{level_res['verdict_zh']}。")
+    if diff1_res is not None:
+        L.append(f"- **一阶差分复检**：{diff1_res['verdict_zh']}。")
+    if recommended_d is not None:
+        L.append(f"- **建议差分阶数**：$d = {recommended_d}$。")
+
+    L.append(f"\n## 二、白噪声与自相关诊断（Ljung-Box & ACF/PACF，最大滞后 {max_lag}）\n")
+    L.append(f"- **Ljung-Box 检验（lag = {max_lag}）**：$Q({max_lag}) = {lb_final['lb_stat']:.3f}$，$p$ {_fmt_p(lb_final['p_value'])} → {'未拒绝白噪声假设（序列近似纯随机）' if is_white_noise else '显著拒绝白噪声假设（存在可建模的自相关结构）'}。")
+    L.append(f"- **Bartlett 95% 显著带**：$\\pm {band_95:.3f}$；显著 ACF 滞后阶 = `{sig_acf[:8]}`，显著 PACF 滞后阶 = `{sig_pacf[:8]}`。")
+    L.append("\n| Lag | ACF | PACF | Ljung-Box $Q$ | $p$ 值 |")
+    L.append("|---|---|---|---|---|")
+    for row in lb_rows[: min(len(lb_rows), 12)]:
+        lg = row["lag"]
+        L.append(f"| {lg} | {float(acf_vals[lg]):+.4f} | {float(pacf_vals[lg]):+.4f} | {row['lb_stat']:.3f} | {_fmt_p(row['p_value'])} |")
+
+    payload = _json_safe({
+        "command": "ts-diag",
+        "value_col": args.value,
+        "time_col": args.time,
+        "n": n,
+        "n_missing": n_missing,
+        "mean": float(np.mean(y)),
+        "sd": y_std,
+        "data_signature": data_sig,
+        "inferable": True,
+        "warnings": time_warnings,
+        "level": level_res,
+        "diff1": diff1_res,
+        "recommended_d": recommended_d,
+        "ljung_box": {
+            "max_lag": max_lag,
+            "final_stat": lb_final["lb_stat"],
+            "final_p_value": lb_final["p_value"],
+            "is_white_noise_05": is_white_noise,
+            "lags": lb_rows,
+        },
+        "acf_pacf": {
+            "bartlett_band_95": band_95,
+            "acf": [float(v) for v in acf_vals],
+            "pacf": [float(v) for v in pacf_vals],
+            "significant_acf_lags": sig_acf,
+            "significant_pacf_lags": sig_pacf,
+        },
+    })
+    return "\n".join(L), payload
+
+
+def cmd_ts_diag(args) -> str:
+    md, payload = _ts_diag_core(args)
+    if getattr(args, "json_out", None):
+        jp = Path(args.json_out)
+        jp.parent.mkdir(parents=True, exist_ok=True)
+        jp.write_text(json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+    return md
+
+
 def cmd_power(args) -> str:
     md, payload = _power_core(args)
     if getattr(args, "json_out", None):
@@ -1480,6 +1699,16 @@ def main() -> None:
     prm.add_argument("--out", default=None)
     prm.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
 
+    pts = sub.add_parser("ts-diag", help="时间序列平稳性与自相关诊断（ADF + KPSS 双检 + 一阶差分复检 + Ljung-Box + ACF/PACF）")
+    pts.add_argument("input")
+    pts.add_argument("--value", required=True, help="时间序列数值列名")
+    pts.add_argument("--time", default=None, help="可选：时间戳/顺序列名（自动校验升序与重复时间）")
+    pts.add_argument("--regression", choices=("c", "ct"), default="c", help="确定性成分：c（仅常数，默认）或 ct（常数+线性趋势）")
+    pts.add_argument("--lags", type=int, default=None, help="可选：Ljung-Box / ACF / PACF 最大滞后阶")
+    pts.add_argument("--sheet", default=None)
+    pts.add_argument("--out", default=None)
+    pts.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
+
     pp = sub.add_parser("power", help="先验样本量规划 / 敏感性 MDE 分析")
     pp.add_argument("--test", choices=("ttest", "anova"), default="ttest")
     pp.add_argument("--effect", type=float, default=None, help="目标效应量（t检验为 Cohen's d，ANOVA 为 Cohen's f）")
@@ -1500,6 +1729,7 @@ def main() -> None:
         "regress": cmd_regress,
         "logistic": cmd_logistic,
         "rm-anova": cmd_rm_anova,
+        "ts-diag": cmd_ts_diag,
         "power": cmd_power,
     }[args.cmd]
     md = fn(args)

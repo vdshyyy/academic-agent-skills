@@ -889,5 +889,65 @@ class TestStatSkills(unittest.TestCase):
             self.assertIn("反向时间穿越", out_tp.read_text(encoding="utf-8"))
 
 
+    def test_v332_stat_suite_ts_diag_oracle_and_degenerates(self):
+        """v3.3.2: stat_suite ts-diag validates ADF+KPSS joint stationarity, I(1) diff1 recovery, AR(1) Ljung-Box & degenerate guards."""
+        import numpy as np
+        import pandas as pd
+
+        ss_cli = str(REPO_ROOT / "skills/stat-test/scripts/stat_suite.py")
+        rng = np.random.default_rng(332)
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            # 1) Stationary Gaussian white noise -> stationary, d=0, Ljung-Box white noise, 64-char SHA-256
+            n = 180
+            wn = rng.normal(0.0, 1.0, n)
+            p_wn = td / "wn.csv"
+            pd.DataFrame({"t": pd.date_range("2025-01-01", periods=n, freq="D"), "y": wn}).to_csv(p_wn, index=False)
+            r_wn = subprocess.run([sys.executable, ss_cli, "ts-diag", str(p_wn), "--value", "y", "--time", "t", "--json-out", str(td / "wn.json")], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r_wn.returncode, 0, r_wn.stderr)
+            j_wn = json.loads((td / "wn.json").read_text(encoding="utf-8"))
+            self.assertTrue(j_wn["inferable"])
+            self.assertEqual(len(j_wn["data_signature"]["sha256"]), 64)
+            self.assertEqual(j_wn["level"]["verdict"], "stationary")
+            self.assertEqual(j_wn["recommended_d"], 0)
+            self.assertTrue(j_wn["ljung_box"]["is_white_noise_05"])
+
+            # 2) Pure random walk I(1) -> non_stationary at level, stationary after diff1, recommended_d == 1
+            rw = np.cumsum(rng.normal(0.0, 1.0, n))
+            p_rw = td / "rw.csv"
+            pd.DataFrame({"y": rw}).to_csv(p_rw, index=False)
+            r_rw = subprocess.run([sys.executable, ss_cli, "ts-diag", str(p_rw), "--value", "y", "--json-out", str(td / "rw.json")], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r_rw.returncode, 0, r_rw.stderr)
+            j_rw = json.loads((td / "rw.json").read_text(encoding="utf-8"))
+            self.assertEqual(j_rw["level"]["verdict"], "non_stationary")
+            self.assertIsNotNone(j_rw["diff1"])
+            self.assertEqual(j_rw["diff1"]["verdict"], "stationary")
+            self.assertEqual(j_rw["recommended_d"], 1)
+            self.assertFalse(j_rw["ljung_box"]["is_white_noise_05"])
+
+            # 3) Stationary AR(1) phi=0.75 -> strongly rejects white noise & lag-1 PACF ~ 0.75
+            ar1 = np.zeros(n)
+            eps = rng.normal(0.0, 1.0, n)
+            for i in range(1, n):
+                ar1[i] = 0.75 * ar1[i - 1] + eps[i]
+            p_ar = td / "ar1.csv"
+            pd.DataFrame({"y": ar1}).to_csv(p_ar, index=False)
+            r_ar = subprocess.run([sys.executable, ss_cli, "ts-diag", str(p_ar), "--value", "y", "--json-out", str(td / "ar.json")], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r_ar.returncode, 0, r_ar.stderr)
+            j_ar = json.loads((td / "ar.json").read_text(encoding="utf-8"))
+            self.assertFalse(j_ar["ljung_box"]["is_white_noise_05"])
+            self.assertLess(j_ar["ljung_box"]["final_p_value"], 1e-6)
+            self.assertIn(1, j_ar["acf_pacf"]["significant_pacf_lags"])
+            self.assertGreater(j_ar["acf_pacf"]["pacf"][1], 0.5)
+
+            # 4) Constant & short series degrade gracefully (inferable=False, rc=0)
+            for name, vals in (("const", [3.14] * 25), ("short", [1.0, 2.0, 3.0, 4.0, 5.0])):
+                p_deg = td / f"{name}.csv"
+                pd.DataFrame({"y": vals}).to_csv(p_deg, index=False)
+                r_d = subprocess.run([sys.executable, ss_cli, "ts-diag", str(p_deg), "--value", "y", "--json-out", str(td / f"{name}.json")], capture_output=True, text=True, encoding="utf-8")
+                self.assertEqual(r_d.returncode, 0, r_d.stderr)
+                self.assertFalse(json.loads((td / f"{name}.json").read_text(encoding="utf-8"))["inferable"])
+
+
 if __name__ == "__main__":
     unittest.main()

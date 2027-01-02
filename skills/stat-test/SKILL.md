@@ -1,6 +1,6 @@
 ---
 name: stat-test
-description: 科研统计推断全流程（stat_suite.py 9 大子命令：compare2/paired/anova/rm-anova/corr/crosstab/regress/logistic/power）：前提诊断、Welch/GG/HC3/同时 CI、有符号效应量与 OR 95% CI、退化边界保护、SHA-256 JSON 交接与规范论文汇报。Invoke when 做假设检验、两组/配对/多组/重复测量对比、相关、卡方/Fisher、线性/Logistic回归或功效分析。Do NOT use for 脏表清洗（stat-clean）、诊断绘图（plot-sci）或数模全流程（math-modeler）。
+description: 科研统计推断全流程（stat_suite.py 10 大子命令：compare2/paired/anova/rm-anova/corr/crosstab/regress/logistic/ts-diag/power）：前提诊断、Welch/GG/HC3/同时 CI、ADF+KPSS+Ljung-Box 时序诊断、有符号效应量与 OR 95% CI、退化边界保护、SHA-256 JSON 交接与规范论文汇报。Invoke when 做假设检验、两组/配对/多组/重复测量对比、相关、卡方/Fisher、线性/Logistic回归、时间序列平稳性/白噪声诊断或功效分析。Do NOT use for 脏表清洗（stat-clean）、诊断绘图（plot-sci）或数模全流程（math-modeler）。
 license: MIT (adapted from K-Dense-AI/scientific-agent-skills for Python 3.10+ & Chinese academic workflow)
 ---
 
@@ -34,7 +34,7 @@ license: MIT (adapted from K-Dense-AI/scientific-agent-skills for Python 3.10+ &
 
 设技能目录 `ST="<SKILLS_DIR>/stat-test"`（单文件零安装脚本直跑设计，便于跨环境独立调用）：
 
-### 1. 一键全流程 CLI：`scripts/stat_suite.py`（9 大子命令 + 自动假设诊断 + 效应量/OR + Markdown 三线表 + `--json-out`）
+### 1. 一键全流程 CLI：`scripts/stat_suite.py`（10 大子命令 + 自动假设诊断 + 效应量/OR/时序诊断 + Markdown 三线表 + `--json-out`）
 > **跨模块交接铁律**：凡是下游还要画图（`plot-editorial` / `plot-sci`）或写入论文冻结账本（`results/frozen_numbers.json`），**务必加 `--json-out <path>`** 导出严格结构化 JSON，下游直接读取该 JSON，严禁手抄或从 Markdown 正则反抠数值、严禁重复计算。
 
 ```bash
@@ -62,6 +62,9 @@ python "$ST/scripts/stat_suite.py" regress data.csv --y 综合得分 --x 年龄,
 # 二分类 Logistic 回归（OR + 95% CI + Wald/LR p + McFadden 伪 R² + ROC-AUC + Brier 校准 + 完全分离拦截）
 python "$ST/scripts/stat_suite.py" logistic data.csv --y 是否复发 --x 年龄,指标A,指标B --out results/logit_report.md --json-out results/logit_result.json
 
+# 时间序列平稳性与自相关诊断（ADF + KPSS 双检 + 一阶差分复检 + Ljung-Box + ACF/PACF）
+python "$ST/scripts/stat_suite.py" ts-diag series.csv --value 销量 --time 日期 --out results/ts_report.md --json-out results/ts_result.json
+
 # 先验样本量与敏感性功效分析（t 检验 / ANOVA）
 python "$ST/scripts/stat_suite.py" power --test ttest --effect 0.5 --power 0.8 --json-out results/power_result.json
 python "$ST/scripts/stat_suite.py" power --test ttest --n 50 --power 0.8   # 反推最小可检出效应量 MDE
@@ -85,6 +88,7 @@ python "$ST/scripts/stat_suite.py" power --test ttest --n 50 --power 0.8   # 反
 | 两连续变量关联 | Pearson $r$ | 偏相关 `pg.partial_corr` | Spearman $\rho$ / Kendall $\tau$ | $r$ / $\rho$ + 95% CI |
 | 两分类变量关联 | Pearson $\chi^2$ | 期望频数 <5 用 Fisher 精确 | Fisher 精确检验 | Cramér's $V$ / OR + 95% CI |
 | 连续因变量多因素预测 | OLS 回归 | **OLS + HC3 稳健标准误** | 分位数回归 / GLM | 调整 $R^2$、标准化 $\beta$、VIF |
+| 单变量时间序列诊断 | **ADF + KPSS 双检 + Ljung-Box** | 差分 $d=1$ 复检 / `--regression ct` | 检查结构断点 / 非参数趋势检验 | $Q(L)$、ACF/PACF 与建议 $d$ |
 
 ---
 

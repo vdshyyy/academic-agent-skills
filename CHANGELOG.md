@@ -2,6 +2,13 @@
 
 All notable changes to `vdshyyy/academic-workbench-skills` are documented here.
 
+## [v3.3.2] — 2027-01-02
+### Statistics-Focused Positioning, Zero-Dep Time-Series Diagnostics (`ts-diag`) & Explicit Design Boundaries
+- **10th `stat_suite.py` Subcommand (`ts-diag`)**: Added zero-new-dependency univariate time-series diagnostics powered by `statsmodels`: paired **ADF + KPSS** 4-quadrant stationarity testing (with automatic 1st-difference $I(1)$ re-verification and recommended differencing order $d$), **Ljung-Box** white-noise test across lags, Bartlett 95% **ACF/PACF** significant lags, time-column monotonic & duplicate-timestamp checks, constant/short-series degenerate guards, and 64-char SHA-256 `data_signature`.
+- **Statistics-First Audience Focus**: Converged `README.md`, `docs/previews/architecture_15plus2.png`, and GitHub repo metadata squarely onto **Statistics / Applied Statistics & Data Science students and researchers** (highlighting the 4 golden scenarios: core stats coursework, statistical/mathematical modeling competitions, ML prediction projects, and thesis core chapters/figures).
+- **Explicit Architectural Non-Goals (`docs/DESIGN_TRADEOFFS.md` #7–#8)**: Documented why bespoke models (LMM/GLMM, Bayesian MCMC, high-dimensional/econometric panel DID·IV) are intentionally kept out of rigid black-box CLIs, and why `new_doc.js` focuses on rock-solid core chapters rather than reverse-engineering arbitrary university `.docx` thesis covers/merged-header masters.
+- **Tests (45 → 46 Domain Tests)**: Added `test_v332_stat_suite_ts_diag_oracle_and_degenerates` verifying white noise, $I(1)$ random walk diff-1 recovery, AR(1) Ljung-Box/PACF detection, and constant/short degenerate guards.
+
 ## [v3.3.1] — 2027-01-02
 ### Target-Audience Clarity & Final Ergonomics Polish
 - **Sharpened Target Audience Positioning**: Explicitly anchored `README.md` and GitHub repository metadata on our sweet-spot audience — **Chinese university STEM / economics / statistics students & daily researchers** delivering coursework empirical papers, CUMCM mathematical modeling, and thesis sections (with clear guidance for partial `--profile stat-viz` installs).
