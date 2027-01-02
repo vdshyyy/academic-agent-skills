@@ -80,7 +80,8 @@ def build_figure(out_stem: Path) -> dict:
     ax.plot([theo_q.min(), theo_q.max()], [theo_q.min(), theo_q.max()], color=C[1], ls="--", lw=1.2)
     ax.scatter(theo_q, sr_sorted, s=22, color=C[0], alpha=0.76, edgecolors="white", lw=0.35)
     sw_stat, sw_p = stats.shapiro(resid)
-    ax.text(0.05, 0.93, f"Shapiro-Wilk $W = {sw_stat:.3f}$\n$p = {sw_p:.3f}$", transform=ax.transAxes, fontsize=7.8, color=tok["ink_secondary"], va="top")
+    sw_p_txt = "$p < 0.001$" if sw_p < 0.001 else f"$p = {sw_p:.3f}$"
+    ax.text(0.05, 0.93, f"Shapiro-Wilk $W = {sw_stat:.3f}$\n{sw_p_txt}", transform=ax.transAxes, fontsize=7.8, color=tok["ink_secondary"], va="top")
     ax.set_xlabel("理论正态分位数")
     ax.set_ylabel("标准化残差")
     vc.add_panel_label(ax, "b", ctx, x=-0.14, y=1.05)
@@ -120,15 +121,15 @@ def build_figure(out_stem: Path) -> dict:
             ax.text(h_grid[-1] * 0.98, y_end + y_nudge, f"Cook's D={d_val}", fontsize=7.0, color=C[3], ha="right", va="center")
 
     for idx in top_idx[:2]:
-        dy_off = -13 if std_resid[idx] > 0 else 6
-        dx_off = -34 if std_resid[idx] > 0 else 6
+        dy_off = -2 if std_resid[idx] > 0 else 6
+        dx_off = 8 if std_resid[idx] > 0 else 6
         ax.annotate(f"#{idx} (D={cooks_d[idx]:.2f})", (leverage[idx], std_resid[idx]), xytext=(dx_off, dy_off), textcoords="offset points", fontsize=7.4, color=C[3], fontweight="bold")
 
     ax.set_xlim(0, h_grid[-1])
     ax.set_ylim(-ylim_cur, ylim_cur)
     ax.set_xlabel("杠杆值 (Leverage $h_{ii}$)")
     ax.set_ylabel("标准化残差")
-    ax.legend(loc="lower left", frameon=False)
+    ax.legend(loc="upper left", frameon=False)
     vc.add_panel_label(ax, "d", ctx, x=-0.14, y=1.05)
 
     report = vc.save_pub_fig(fig, out_stem, formats=("png", "pdf"), dpi=300, ctx=ctx)

@@ -2,6 +2,20 @@
 
 All notable changes to `vdshyyy/academic-workbench-skills` are documented here.
 
+## [v3.4.0] — 2027-01-02
+### Statistics Workflow Closure: Categorical Predictors, Logistic→Forest, Diff-1 Box-Jenkins, Adaptive Word Tables & Showcase Fixes
+- **Categorical Predictors in `regress` & `logistic` (`stat_suite.py`)**: Automatically reference-encodes string/category predictors (plus explicit `--categorical` for numeric-coded factors), outputs reference levels in Markdown & JSON (`categorical_reference_levels`), and preserves raw-column SHA-256 `data_signature`.
+- **Complete Box-Jenkins `ts-diag`**: Automatically runs Ljung-Box + ACF/PACF on 1st-differenced $\Delta y_t$ (`diff1_ljung_box`, `diff1_acf_pacf`) whenever the level series is non-stationary, and adds irregular time-interval / missing-period warnings for `--time`.
+- **Closed `stat_suite → plot_cli` Handoff Gaps**:
+  - Fixed `cmd_grouped_bar` key mismatch (`sj.get("welch")` instead of `"welch_t"`) so `grouped-bar --stats compare2.json` displays the Welch $t$ headline badge;
+  - Extended `forest --regress-json` to natively consume `logistic` JSON (plotting Odds Ratios + 95% CI with dashed `OR = 1` reference line + SHA-256 check);
+  - Extended `raincloud --stats` to display the Welch ANOVA badge for 3+ group `anova` JSON.
+- **Visual Showcase & Word Table Polish**:
+  - Moved `plot-diagram` `causal_dag` legend into a dedicated non-overlapping header strip above the SVG, eliminating the legend/node-label collision on `03_causal_dag.png`, and eliminated single-char wraps on `02_layered_pipeline.png`;
+  - Fixed `s3_regression_diagnostics_4panel.py` (`p < 0.001` instead of `p = 0.000`, unobstructed Panel d legend) and refreshed `docs/previews/sci_reg_diag.png`;
+  - Replaced equal-width ≥3-column pipe-table sizing in `office-word/scripts/new_doc.js` with content-weighted proportional column widths so wide 10-column regression tables keep CI columns readable.
+- **Regression Coverage (46 → 49 Domain Tests)**: Added dedicated regression tests for categorical `regress`/`logistic`, `ts-diag` $\Delta y_t$ ACF/PACF & irregular time steps, `logistic→forest` + `grouped-bar compare2` + `raincloud anova` badges, and `new_doc.js` content-weighted wide table column widths.
+
 ## [v3.3.2] — 2027-01-02
 ### Statistics-Focused Positioning, Zero-Dep Time-Series Diagnostics (`ts-diag`) & Explicit Design Boundaries
 - **10th `stat_suite.py` Subcommand (`ts-diag`)**: Added zero-new-dependency univariate time-series diagnostics powered by `statsmodels`: paired **ADF + KPSS** 4-quadrant stationarity testing (with automatic 1st-difference $I(1)$ re-verification and recommended differencing order $d$), **Ljung-Box** white-noise test across lags, Bartlett 95% **ACF/PACF** significant lags, time-column monotonic & duplicate-timestamp checks, constant/short-series degenerate guards, and 64-char SHA-256 `data_signature`.

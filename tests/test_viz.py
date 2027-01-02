@@ -443,5 +443,57 @@ class TestVizSkills(unittest.TestCase):
         self.assertNotIn("--no-sandbox", cmd_win)
 
 
+    def test_v340_grouped_bar_compare2_logistic_forest_and_anova_raincloud(self):
+        """v3.4.0: grouped-bar reads compare2 'welch', forest renders logistic OR (ref=1) with SHA-256 guard, raincloud handles anova JSON."""
+        import numpy as np
+        import pandas as pd
+
+        cli = str(REPO_ROOT / "skills/viz-shared/plot_cli.py")
+        ss_cli = str(REPO_ROOT / "skills/stat-test/scripts/stat_suite.py")
+        rng = np.random.default_rng(340)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            # 1) grouped-bar --stats compare2.json (verify code reads 'welch' key and renders cleanly)
+            df2 = pd.DataFrame({
+                "g": ["Ctrl"] * 20 + ["Treat"] * 20,
+                "v": np.concatenate([rng.normal(20, 3, 20), rng.normal(26, 3, 20)]),
+            })
+            p2 = td / "c2.csv"
+            df2.to_csv(p2, index=False)
+            j2 = td / "c2.json"
+            self.assertEqual(subprocess.run([sys.executable, ss_cli, "compare2", str(p2), "--group", "g", "--value", "v", "--json-out", str(j2)], capture_output=True, text=True).returncode, 0)
+            r_gb = subprocess.run([sys.executable, cli, "grouped-bar", "--csv", str(p2), "--x", "g", "--value", "v", "--stats", str(j2), "--title", "两组对比", "--out", str(td / "gb2"), "--strict-qa"], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r_gb.returncode, 0, r_gb.stderr)
+
+            # 2) forest --regress-json logistic.json --csv (OR scale + SHA-256 mismatch block)
+            x1 = rng.normal(0, 1, 80)
+            g_cat = rng.choice(["Low", "High"], size=80)
+            pr = 1.0 / (1.0 + np.exp(-(-0.2 + 1.1 * x1 + 1.0 * (g_cat == "High"))))
+            yb = (rng.uniform(0, 1, 80) < pr).astype(int)
+            p_l1, p_l2 = td / "l1.csv", td / "l2.csv"
+            pd.DataFrame({"yb": yb, "x1": x1, "grp": g_cat}).to_csv(p_l1, index=False)
+            pd.DataFrame({"yb": yb, "x1": x1 + 2.0, "grp": g_cat}).to_csv(p_l2, index=False)
+            jl = td / "log.json"
+            self.assertEqual(subprocess.run([sys.executable, ss_cli, "logistic", str(p_l1), "--y", "yb", "--x", "x1,grp", "--json-out", str(jl)], capture_output=True, text=True).returncode, 0)
+            r_fok = subprocess.run([sys.executable, cli, "forest", "--regress-json", str(jl), "--csv", str(p_l1), "--title", "Logistic OR 森林图", "--out", str(td / "f_or"), "--strict-qa"], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r_fok.returncode, 0, r_fok.stderr)
+            r_fbad = subprocess.run([sys.executable, cli, "forest", "--regress-json", str(jl), "--csv", str(p_l2), "--out", str(td / "f_bad")], capture_output=True, text=True, encoding="utf-8")
+            self.assertNotEqual(r_fbad.returncode, 0)
+            self.assertIn("STAT_DATA_MISMATCH", r_fbad.stderr)
+
+            # 3) raincloud --stats anova.json (3 groups)
+            df3 = pd.DataFrame({
+                "g": ["A"] * 15 + ["B"] * 15 + ["C"] * 15,
+                "v": np.concatenate([rng.normal(10, 1.5, 15), rng.normal(14, 1.5, 15), rng.normal(18, 1.5, 15)]),
+            })
+            p3 = td / "a3.csv"
+            df3.to_csv(p3, index=False)
+            j3 = td / "a3.json"
+            self.assertEqual(subprocess.run([sys.executable, ss_cli, "anova", str(p3), "--group", "g", "--value", "v", "--json-out", str(j3)], capture_output=True, text=True).returncode, 0)
+            r_rc3 = subprocess.run([sys.executable, cli, "raincloud", "--csv", str(p3), "--group", "g", "--value", "v", "--stats", str(j3), "--title", "三组分布对比", "--out", str(td / "rc3"), "--strict-qa"], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r_rc3.returncode, 0, r_rc3.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

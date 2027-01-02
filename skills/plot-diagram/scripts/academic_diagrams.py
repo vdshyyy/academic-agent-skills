@@ -708,19 +708,27 @@ def build_causal_dag(spec: Dict[str, Any], preset: str = "paper") -> Tuple[str, 
                 f'fill="#1E293B">{esc(n["name"])}</text>'
             )
 
-    leg_w = int(430 * fscale)
-    legend = f"""
-    <g transform="translate({max(20, W - leg_w)}, 18)" font-size="{fs_leg}" fill="#334155">
-      <line x1="0" y1="7" x2="26" y2="7" stroke="#0F172A" stroke-width="2.2" marker-end="url(#arrow_solid)"/>
-      <text x="34" y="12">因果 / 结构路径</text>
-      <line x1="{int(152*fscale)}" y1="7" x2="{int(178*fscale)}" y2="7" stroke="#475569" stroke-width="1.9" stroke-dasharray="5,3" marker-end="url(#arrow_slate)"/>
-      <text x="{int(186*fscale)}" y="12">混杂路径</text>
-      <line x1="{int(268*fscale)}" y1="7" x2="{int(294*fscale)}" y2="7" stroke="#C8553D" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arrow_accent)"/>
-      <text x="{int(302*fscale)}" y="12">隐变量偏倚</text>
-    </g>
-    """
+    legend_bar = ""
+    if spec.get("show_legend", True):
+        legend_bar = f"""
+        <div class="dag-legend-bar" style="display:flex;justify-content:flex-end;align-items:center;gap:18px;margin-bottom:6px;font-size:{fs_leg}px;color:#334155;">
+          <span style="display:inline-flex;align-items:center;gap:6px;">
+            <svg width="28" height="12" viewBox="0 0 28 12"><line x1="0" y1="6" x2="22" y2="6" stroke="#0F172A" stroke-width="2.2"/><polygon points="20,2 28,6 20,10" fill="#0F172A"/></svg>
+            因果 / 结构路径
+          </span>
+          <span style="display:inline-flex;align-items:center;gap:6px;">
+            <svg width="28" height="12" viewBox="0 0 28 12"><line x1="0" y1="6" x2="22" y2="6" stroke="#475569" stroke-width="1.9" stroke-dasharray="5,3"/><polygon points="20,2 28,6 20,10" fill="#475569"/></svg>
+            混杂路径
+          </span>
+          <span style="display:inline-flex;align-items:center;gap:6px;">
+            <svg width="28" height="12" viewBox="0 0 28 12"><line x1="0" y1="6" x2="22" y2="6" stroke="#C8553D" stroke-width="1.8" stroke-dasharray="4,3"/><polygon points="20,2 28,6 20,10" fill="#C8553D"/></svg>
+            隐变量偏倚
+          </span>
+        </div>
+        """
 
     svg = f"""
+    {legend_bar}
     <svg viewBox="0 0 {W} {H}" width="{W}" height="{H}" xmlns="http://www.w3.org/2000/svg" style="display:block;font-family:{FONT_SANS};">
       <defs>
         <marker id="arrow_solid" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
@@ -733,7 +741,6 @@ def build_causal_dag(spec: Dict[str, Any], preset: str = "paper") -> Tuple[str, 
           <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#C8553D"/>
         </marker>
       </defs>
-      {legend if spec.get("show_legend", True) else ""}
       {''.join(edge_svg)}
       {''.join(node_svg)}
     </svg>
@@ -1137,16 +1144,16 @@ DEMO_SPECS: List[Tuple[str, Dict[str, Any]]] = [
                 "modules": [
                     {"name": "原始面板接入", "tag": "CSV / XLSX", "detail": "核对主键、时间范围与物理量纲"},
                     {"name": "缺失与哨兵体检", "tag": "MCAR / MAR", "detail": "识别 -999 伪值、异常值与脏文本"},
-                    {"name": "防泄漏切分审计", "tag": "Time-Split", "detail": "实体无重叠、严格按时间外推切分"},
+                    {"name": "防泄漏切分审计", "tag": "Time-Split", "detail": "实体无重叠、按时间严格切分"},
                 ],
             },
             {
                 "code": "LAYER 2", "title": "特征工程与统计前提诊断", "note": "stat-test",
                 "out_label": "通过假设诊断的特征矩阵 X",
                 "modules": [
-                    {"name": "正态与方差齐检验", "tag": "Shapiro / Levene", "detail": "自动路由参数、Welch 或非参推断"},
-                    {"name": "共线性与变换敏感", "tag": "VIF < 5", "detail": "对比原始值、log1p 与 Yeo-Johnson"},
-                    {"name": "滞后与交互特征", "tag": "Domain-Driven", "detail": "保留可解释统计量与业务量纲"},
+                    {"name": "正态与方差齐检验", "tag": "Shapiro / Levene", "detail": "自动路由参数、Welch 与非参"},
+                    {"name": "共线性与变换敏感", "tag": "VIF < 5", "detail": "对比原值、log1p 与 Yeo-Johnson"},
+                    {"name": "滞后与交互特征", "tag": "Domain-Driven", "detail": "保留可解释统计量与量纲"},
                 ],
             },
             {
@@ -1160,9 +1167,9 @@ DEMO_SPECS: List[Tuple[str, Dict[str, Any]]] = [
             {
                 "code": "LAYER 4", "title": "灵敏度检验与论文证据闭环", "note": "plot-* & reviewer",
                 "modules": [
-                    {"name": "参数扰动与影子价格", "tag": "±10% / ±20%", "detail": "龙卷风敏感性图与紧约束边际增益"},
-                    {"name": "残差与外推泛化检验", "tag": "Q-Q / RMSE", "detail": "四联回归诊断与基线模型定量对比"},
-                    {"name": "数值冻结与去 AI 终检", "tag": "audit_paper.py", "detail": "自动核对摘要、表格与正文零冲突"},
+                    {"name": "参数扰动与影子价格", "tag": "±10% / ±20%", "detail": "龙卷风敏感性图与边际增益"},
+                    {"name": "残差与外推泛化检验", "tag": "Q-Q / RMSE", "detail": "四联回归诊断与基线定量对比"},
+                    {"name": "数值冻结与去 AI 终检", "tag": "audit_paper.py", "detail": "自动核对摘要、表与正文零冲突"},
                 ],
             },
         ],

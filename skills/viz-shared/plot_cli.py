@@ -202,8 +202,9 @@ def cmd_raincloud(args) -> Dict:
         jitter = rng.uniform(-0.22, -0.09, size=len(vals))
         ax.scatter(idx + jitter, vals, s=16, color=col, alpha=0.48, edgecolors="none", zorder=3)
 
-    # Significance / inference annotation for 2 groups (direct from --stats JSON if supplied)
+    # Significance / inference annotation (direct from --stats JSON if supplied)
     y_top = ymax + span * 0.12
+    anova_badge = None
     if len(groups) == 2:
         brk_text = None
         if stat_json is not None and stat_json.get("command") == "compare2":
@@ -229,9 +230,13 @@ def cmd_raincloud(args) -> Dict:
             h_brk = span * 0.04
             vc.add_sig_bracket(ax, 0.0, 1.0, ymax + span * 0.10, h_brk, brk_text, ctx, fontsize=8.4)
             y_top = ymax + span * 0.25
+    elif stat_json is not None and stat_json.get("command") == "anova":
+        wa = stat_json.get("welch_anova", {})
+        if wa.get("inferable"):
+            anova_badge = f"Welch ANOVA F({wa['ddof1']:.0f}, {wa['ddof2']:.1f}) = {wa['F']:.2f}, {_fmt_p_short(wa['p_value'])}"
 
     tick_labels = []
-    if stat_json is not None and stat_json.get("command") == "compare2":
+    if stat_json is not None and stat_json.get("command") in ("compare2", "anova"):
         gmap = {g["name"]: g for g in stat_json["groups"]}
         for g in groups:
             gm = gmap.get(g)
@@ -246,7 +251,9 @@ def cmd_raincloud(args) -> Dict:
     ax.set_ylim(ymin - span * 0.09, y_top)
     ax.set_ylabel(args.ylabel or args.value)
     if args.title:
-        ax.set_title(args.title, loc="left", fontweight="bold", pad=10)
+        ax.set_title(args.title, loc="left", fontweight="bold", pad=18 if anova_badge else 10)
+    if anova_badge:
+        ax.text(0.0, 1.02, anova_badge, transform=ax.transAxes, fontsize=8.2, color=tok["ink_secondary"], ha="left", va="bottom")
     fig.tight_layout()
 
     report = vc.save_pub_fig(fig, Path(args.out), formats=_parse_formats(args.formats), dpi=args.dpi, ctx=ctx)
@@ -948,22 +955,32 @@ def cmd_forest(args) -> Dict:
     C, tok = ctx["colors"], ctx["tokens"]
 
     subtitle = None
-    ref_val = float(args.ref)
+    is_or_scale = False
+    ref_val = float(args.ref) if args.ref is not None else 0.0
     if args.regress_json:
         rj = json.loads(Path(args.regress_json).read_text(encoding="utf-8"))
-        if rj.get("command") != "regress":
-            raise SystemExit(f"forest --regress-json 需要 stat_suite.py regress 导出的 JSON，当前 command={rj.get('command')!r}")
+        cmd_name = rj.get("command")
+        if cmd_name not in ("regress", "logistic"):
+            raise SystemExit(f"forest --regress-json 需要 stat_suite.py regress 或 logistic 导出的 JSON，当前 command={cmd_name!r}")
         if not rj.get("inferable", True):
-            raise SystemExit(f"forest --regress-json 传入的回归结果不可推断（inferable=False: {rj.get('reason', '退化模型')}），无法绘制置信区间森林图")
+            raise SystemExit(f"forest --regress-json 传入的回归结果不可推断（inferable=False: {rj.get('reason') or rj.get('degenerate_reason', '退化模型')}），无法绘制置信区间森林图")
         # If --csv is also passed, verify SHA-256 data_signature against the live CSV to prevent stale JSON mismatch
         if args.csv and isinstance(rj.get("data_signature"), dict) and rj["data_signature"].get("sha256"):
             sig = rj["data_signature"]
             sig_cols = sig.get("columns") or ([rj.get("y_col")] + list(rj.get("x_cols", [])))
+            cat_set = set((rj.get("categorical_reference_levels") or {}).keys())
             df_chk = _load_table(Path(args.csv), args.sheet)[sig_cols].copy()
             for sc in sig_cols:
-                df_chk[sc] = pd.to_numeric(df_chk[sc], errors="coerce").replace([np.inf, -np.inf], np.nan)
+                if sc in cat_set:
+                    df_chk[sc] = df_chk[sc].where(df_chk[sc].notna(), np.nan)
+                else:
+                    df_chk[sc] = pd.to_numeric(df_chk[sc], errors="coerce").replace([np.inf, -np.inf], np.nan)
             df_chk = df_chk.dropna()
-            rows_chk = sorted("\t".join(f"{float(v):.12g}" for v in rec) for rec in df_chk[sig_cols].itertuples(index=False, name=None))
+            def _fmt_cell(v):
+                if isinstance(v, (int, float, np.number)) and not isinstance(v, (bool, np.bool_)):
+                    return f"{float(v):.12g}"
+                return str(v)
+            rows_chk = sorted("\t".join(_fmt_cell(v) for v in rec) for rec in df_chk[sig_cols].itertuples(index=False, name=None))
             h_chk = hashlib.sha256()
             h_chk.update(("\0".join(str(c) for c in sig_cols) + f"\0{len(rows_chk)}\n").encode("utf-8"))
             for ln in rows_chk:
@@ -971,34 +988,58 @@ def cmd_forest(args) -> Dict:
             if h_chk.hexdigest() != sig["sha256"]:
                 raise SystemExit(
                     f"[STAT_DATA_MISMATCH] forest --regress-json 与 --csv 数据内容指纹 SHA-256 不一致："
-                    f"stats={sig['sha256'][:12]} vs csv={h_chk.hexdigest()[:12]}，请重新运行 stat_suite.py regress --json-out。"
+                    f"stats={sig['sha256'][:12]} vs csv={h_chk.hexdigest()[:12]}，请重新运行 stat_suite.py {cmd_name} --json-out。"
                 )
         rows = [c for c in rj.get("coefficients", []) if args.include_const or c.get("name") != "const"]
-        ci_key = "hc3_ci95" if args.se_type == "hc3" else "ols_ci95"
-        p_key = "hc3_p" if args.se_type == "hc3" else "ols_p"
         labels, est_l, lo_l, hi_l, pvals = [], [], [], [], []
-        for c in rows:
-            ci = c.get(ci_key)
-            b_val = c.get("B")
-            if b_val is None or not isinstance(ci, (list, tuple)) or len(ci) != 2 or ci[0] is None or ci[1] is None:
-                raise SystemExit(f"forest --regress-json 变量 {c.get('name')!r} 缺少有限的 {ci_key}（回归模型可能完美拟合或退化）")
-            bf, lf, hf = float(b_val), float(ci[0]), float(ci[1])
-            if not (math.isfinite(bf) and math.isfinite(lf) and math.isfinite(hf)):
-                raise SystemExit(f"forest --regress-json 变量 {c.get('name')!r} 的估计值或置信区间包含非有限值")
-            labels.append(str(c["name"]))
-            est_l.append(bf)
-            lo_l.append(lf)
-            hi_l.append(hf)
-            pv = c.get(p_key)
-            pvals.append(float(pv) if pv is not None else float("nan"))
+        if cmd_name == "logistic":
+            is_or_scale = True
+            ref_val = float(args.ref) if args.ref is not None else 1.0
+            for c in rows:
+                ci = c.get("or_ci95")
+                or_val = c.get("odds_ratio")
+                if or_val is None or not isinstance(ci, (list, tuple)) or len(ci) != 2 or ci[0] is None or ci[1] is None:
+                    raise SystemExit(f"forest --regress-json 变量 {c.get('name')!r} 缺少有限的 or_ci95")
+                ef, lf, hf = float(or_val), float(ci[0]), float(ci[1])
+                if not (math.isfinite(ef) and math.isfinite(lf) and math.isfinite(hf)):
+                    raise SystemExit(f"forest --regress-json 变量 {c.get('name')!r} 的 OR 或置信区间包含非有限值")
+                labels.append(str(c["name"]))
+                est_l.append(ef)
+                lo_l.append(lf)
+                hi_l.append(hf)
+                pv = c.get("p_value")
+                pvals.append(float(pv) if pv is not None else float("nan"))
+            auc_v = rj.get("roc_auc")
+            r2_v = rj.get("mcfadden_r2")
+            auc_s = f"{float(auc_v):.3f}" if auc_v is not None and math.isfinite(float(auc_v)) else "N/A"
+            r2_s = f"{float(r2_v):.3f}" if r2_v is not None and math.isfinite(float(r2_v)) else "N/A"
+            subtitle = f"因变量: {rj.get('y_col', '')} | n = {rj.get('nobs', '?')}, ROC-AUC = {auc_s}, Pseudo R² = {r2_s}"
+            xlabel = args.xlabel or "优势比 Odds Ratio（95% CI，虚线 OR = 1）"
+        else:
+            ci_key = "hc3_ci95" if args.se_type == "hc3" else "ols_ci95"
+            p_key = "hc3_p" if args.se_type == "hc3" else "ols_p"
+            for c in rows:
+                ci = c.get(ci_key)
+                b_val = c.get("B")
+                if b_val is None or not isinstance(ci, (list, tuple)) or len(ci) != 2 or ci[0] is None or ci[1] is None:
+                    raise SystemExit(f"forest --regress-json 变量 {c.get('name')!r} 缺少有限的 {ci_key}（回归模型可能完美拟合或退化）")
+                bf, lf, hf = float(b_val), float(ci[0]), float(ci[1])
+                if not (math.isfinite(bf) and math.isfinite(lf) and math.isfinite(hf)):
+                    raise SystemExit(f"forest --regress-json 变量 {c.get('name')!r} 的估计值或置信区间包含非有限值")
+                labels.append(str(c["name"]))
+                est_l.append(bf)
+                lo_l.append(lf)
+                hi_l.append(hf)
+                pv = c.get(p_key)
+                pvals.append(float(pv) if pv is not None else float("nan"))
+            se_tag = "HC3 稳健 95% CI" if args.se_type == "hc3" else "OLS 95% CI"
+            adj_r2 = rj.get("r_squared_adj")
+            adj_str = f"{float(adj_r2):.3f}" if adj_r2 is not None and math.isfinite(float(adj_r2)) else "N/A"
+            subtitle = f"因变量: {rj.get('y_col', '')} | n = {rj.get('nobs', '?')}, Adj R² = {adj_str} ({se_tag})"
+            xlabel = args.xlabel or f"回归系数 B（{se_tag}）"
         est = np.array(est_l, dtype=float)
         lo = np.array(lo_l, dtype=float)
         hi = np.array(hi_l, dtype=float)
-        se_tag = "HC3 稳健 95% CI" if args.se_type == "hc3" else "OLS 95% CI"
-        adj_r2 = rj.get("r_squared_adj")
-        adj_str = f"{float(adj_r2):.3f}" if adj_r2 is not None and math.isfinite(float(adj_r2)) else "N/A"
-        subtitle = f"因变量: {rj.get('y_col', '')} | n = {rj.get('nobs', '?')}, Adj R² = {adj_str} ({se_tag})"
-        xlabel = args.xlabel or f"回归系数 B（{se_tag}）"
     else:
         if not (args.csv and args.label and args.estimate and args.low and args.high):
             raise SystemExit("forest 请传 --regress-json，或同时传 --csv --label --estimate --low --high")
@@ -1036,9 +1077,14 @@ def cmd_forest(args) -> Dict:
         star = ""
         if pvals is not None and math.isfinite(pvals[idx]):
             star = " ***" if pvals[idx] < 0.001 else (" **" if pvals[idx] < 0.01 else (" *" if pvals[idx] < 0.05 else ""))
+        txt_lbl = (
+            f"{est[idx]:.3f} [{lo[idx]:.3f}, {hi[idx]:.3f}]{star}"
+            if is_or_scale
+            else f"{est[idx]:+.3f} [{lo[idx]:+.3f}, {hi[idx]:+.3f}]{star}"
+        )
         ax.text(
             text_x, y_pos[idx],
-            f"{est[idx]:+.3f} [{lo[idx]:+.3f}, {hi[idx]:+.3f}]{star}",
+            txt_lbl,
             va="center", ha="left", fontsize=8.1,
             color=tok["ink_primary"] if sig else tok["ink_secondary"],
             fontweight="bold" if sig else "normal",
@@ -1195,7 +1241,7 @@ def cmd_grouped_bar(args) -> Dict:
             if wa.get("inferable"):
                 stat_badge = f"Welch ANOVA F({wa['ddof1']:.0f}, {wa['ddof2']:.1f}) = {wa['F']:.2f}, {_fmt_p_short(wa['p_value'])}"
         elif sj.get("command") == "compare2":
-            wt = sj.get("welch_t", {})
+            wt = sj.get("welch") or sj.get("welch_t") or {}
             if wt.get("inferable"):
                 stat_badge = f"Welch t({wt['dof']:.1f}) = {wt['t']:+.2f}, {_fmt_p_short(wt['p_value'])}"
 
@@ -1373,14 +1419,14 @@ def main() -> None:
 
     p10 = sub.add_parser("forest", help="效应量 / 回归系数森林图（支持直读 --regress-json）")
     _add_common(p10, csv_required=False)
-    p10.add_argument("--regress-json", default=None, help="stat_suite.py regress --json-out 导出的 JSON")
+    p10.add_argument("--regress-json", default=None, help="stat_suite.py regress 或 logistic --json-out 导出的 JSON")
     p10.add_argument("--se-type", choices=("hc3", "ols"), default="hc3")
     p10.add_argument("--include-const", action="store_true")
     p10.add_argument("--label", default=None)
     p10.add_argument("--estimate", default=None)
     p10.add_argument("--low", default=None)
     p10.add_argument("--high", default=None)
-    p10.add_argument("--ref", type=float, default=0.0, help="无效参照线（回归系数=0，OR/HR=1）")
+    p10.add_argument("--ref", type=float, default=None, help="无效参照线（回归系数默认 0，Logistic OR 默认 1）")
     p10.add_argument("--xlabel", default=None)
 
     p11 = sub.add_parser("dumbbell", help="配对前后测哑铃图（支持 --stats paired_result.json 指纹核验）")

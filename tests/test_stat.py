@@ -949,5 +949,70 @@ class TestStatSkills(unittest.TestCase):
                 self.assertFalse(json.loads((td / f"{name}.json").read_text(encoding="utf-8"))["inferable"])
 
 
+    def test_v340_categorical_regress_logistic_and_ts_diag_diff1_irregular(self):
+        """v3.4.0: regress/logistic auto & explicit --categorical dummies; ts-diag diff1 ACF/PACF & irregular time warning."""
+        import numpy as np
+        import pandas as pd
+
+        ss_cli = str(REPO_ROOT / "skills/stat-test/scripts/stat_suite.py")
+        rng = np.random.default_rng(340)
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            n = 90
+            x_num = rng.normal(0, 1, n)
+            reg_cat = rng.choice(["East", "North", "West"], size=n)
+            tier_num = rng.choice([1, 2], size=n)
+            y_cont = 2.0 + 1.5 * x_num + 2.5 * (reg_cat == "West") - 1.0 * (tier_num == 2) + rng.normal(0, 0.5, n)
+            logits = -0.3 + 1.2 * x_num + 1.4 * (reg_cat == "West")
+            probs = 1.0 / (1.0 + np.exp(-logits))
+            y_bin = (rng.uniform(0, 1, n) < probs).astype(int)
+
+            p_cat = td / "cat_reg.csv"
+            pd.DataFrame({"y": y_cont, "yb": y_bin, "x": x_num, "region": reg_cat, "tier": tier_num}).to_csv(p_cat, index=False)
+
+            # 1) regress with string factor + explicit --categorical numeric factor
+            r_reg = subprocess.run(
+                [sys.executable, ss_cli, "regress", str(p_cat), "--y", "y", "--x", "x,region,tier", "--categorical", "tier", "--json-out", str(td / "reg.json")],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(r_reg.returncode, 0, r_reg.stderr)
+            jr = json.loads((td / "reg.json").read_text(encoding="utf-8"))
+            self.assertTrue(jr["inferable"])
+            self.assertEqual(jr["categorical_reference_levels"]["region"], "East")
+            self.assertEqual(jr["categorical_reference_levels"]["tier"], "1")
+            coef_names = {c["name"] for c in jr["coefficients"]}
+            self.assertIn("region[West]", coef_names)
+            self.assertIn("tier[2]", coef_names)
+            self.assertEqual(len(jr["data_signature"]["sha256"]), 64)
+
+            # 2) logistic with auto-detected string categorical factor
+            r_log = subprocess.run(
+                [sys.executable, ss_cli, "logistic", str(p_cat), "--y", "yb", "--x", "x,region", "--json-out", str(td / "log.json")],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(r_log.returncode, 0, r_log.stderr)
+            jl = json.loads((td / "log.json").read_text(encoding="utf-8"))
+            self.assertTrue(jl["inferable"])
+            self.assertEqual(jl["categorical_reference_levels"]["region"], "East")
+            self.assertIn("region[West]", {c["name"] for c in jl["coefficients"]})
+
+            # 3) ts-diag on I(1) series with irregular time gap -> diff1_ljung_box + irregular warning
+            dates = list(pd.date_range("2025-01-01", periods=100, freq="D"))
+            dates = dates[:40] + dates[55:]  # inject 15-day gap
+            rw = np.cumsum(rng.normal(0.0, 1.0, len(dates)))
+            p_ts = td / "ts_gap.csv"
+            pd.DataFrame({"dt": dates, "val": rw}).to_csv(p_ts, index=False)
+            r_ts = subprocess.run(
+                [sys.executable, ss_cli, "ts-diag", str(p_ts), "--value", "val", "--time", "dt", "--json-out", str(td / "ts.json")],
+                capture_output=True, text=True, encoding="utf-8",
+            )
+            self.assertEqual(r_ts.returncode, 0, r_ts.stderr)
+            jts = json.loads((td / "ts.json").read_text(encoding="utf-8"))
+            self.assertTrue(any("不等间隔" in w for w in jts["warnings"]), jts["warnings"])
+            self.assertIsNotNone(jts["diff1_ljung_box"])
+            self.assertIsNotNone(jts["diff1_acf_pacf"])
+            self.assertTrue(jts["diff1_ljung_box"]["is_white_noise_05"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -11,7 +11,7 @@
     3. **机器学习 / 统计学习课程项目**（防数据泄漏审计 + ROC/PR、校准曲线、SHAP、PDP、龙卷风图）；
     4. **毕业论文 / 大创 / 组会的「核心实证章节 + 统计图 + 学术机制图（因果 DAG / MCMC·SMC 三线伪代码）」专项交付**。
   - 🧩 **按需单用 & 明确边界**：若毕业论文终稿需套用学校定制封面/奇偶页眉母版，建议用本套件出好核心实证章节与 300 DPI 图表再贴入校版模板，或按 `--profile stat-viz` 单装统计与绘图套件；本套件**刻意不把高度定制的 LMM/贝叶斯 MCMC/经管面板 DID·IV 强塞进黑盒 CLI**，也并非“无人复核的自动科研系统”（设计取舍详见 [`docs/DESIGN_TRADEOFFS.md`](docs/DESIGN_TRADEOFFS.md)）。
-- **开箱核心优势**：**按统计学严谨直觉与中文学术场景深度打磨**（原生可编辑 Word OMML 公式、GB/T 7714 文献、中文三线表、短报告 `--no-toc` 与纵向框架图防压糊、Windows 原生 Word COM 主路径 + macOS/Linux LibreOffice 自动兜底）· 54 套离线科研绘图模板 + **12 类真数据一行出图 CLI** · **10 大统计推断与时序诊断子命令**（覆盖 t/配对/ANOVA/RM-ANOVA/相关/列联/OLS+HC3/Logistic/**ADF+KPSS+Ljung-Box 时序诊断**/功效）+ 全量跨模块 SHA-256 数据指纹防错配 · Ubuntu + Windows 双平台 CI（46 项分域单元与统计真值反例单测、54 套模板冒烟、5 阶段真 `.docx` 闭环 + 完整 PDE 动边界数模零版权一键复现工程）。
+- **开箱核心优势**：**按统计学严谨直觉与中文学术场景深度打磨**（原生可编辑 Word OMML 公式、GB/T 7714 文献、内容自适应列宽中文三线表、短报告 `--no-toc` 与纵向框架图防压糊、Windows 原生 Word COM 主路径 + macOS/Linux LibreOffice 自动兜底）· 54 套离线科研绘图模板 + **12 类真数据一行出图 CLI**（直读 `compare2`/`paired`/`anova`/`regress`/`logistic` JSON + SHA-256 防错配） · **10 大统计推断与时序诊断子命令**（`regress`/`logistic` 原生支持分类自变量自动哑变量、**`ts-diag` 含 $I(1)$ 差分后 ACF/PACF 与缺期检测**）· Ubuntu + Windows 双平台 CI（49 项分域单元与统计真值反例单测、54 套模板冒烟、5 阶段真 `.docx` 闭环 + 完整 PDE 动边界数模零版权一键复现工程）。
 - **架构设计说明（刻意取舍，详见 [`docs/DESIGN_TRADEOFFS.md`](docs/DESIGN_TRADEOFFS.md)）**：
   - **单文件零安装 CLI**：`stat_suite.py`、`plot_cli.py`、`audit_paper.py` 等核心工具刻意保持单脚本自包含，clone 后无需 `pip install -e .` 或构建包即可跨 Agent 平台直接调用；
   - **内嵌成图画廊 & 按需参考库**：预览画廊直接随仓库版本化存放（零外链失效、离线/fork 可见，`git clone --depth=1` 数秒秒拉）；`skills/math-shared/assets/` 与各 Skill `references/` 采用渐进式披露，日常零常驻上下文 Token 占用；
@@ -27,7 +27,7 @@
 ## 一、技能全家福（15 Active + 2 Silent Shared Libraries）
 
 ### 1. 视觉、科研绘图与审图全家桶（8 Skills + `viz-shared`）
-统一共享 `skills/viz-shared/viz_core.py` 配色/渐变/机械预警引擎与 **`skills/viz-shared/plot_cli.py`（12 类高频单图免改源码真数据 CLI：`raincloud` / `ranked-bar` / `tornado` / `scatter-reg` / `reg-diag` / `km` / `roc-pr` / `pca` / `heatmap` / `forest` / `dumbbell` / `grouped-bar`，支持直读 `stat_suite.py` `compare2`/`paired`/`regress` JSON 与 SHA-256 指纹核验）**，自动视觉质检输出 300 DPI PNG + 可编辑 PDF/SVG：
+统一共享 `skills/viz-shared/viz_core.py` 配色/渐变/机械预警引擎与 **`skills/viz-shared/plot_cli.py`（12 类高频单图免改源码真数据 CLI：`raincloud` / `ranked-bar` / `tornado` / `scatter-reg` / `reg-diag` / `km` / `roc-pr` / `pca` / `heatmap` / `forest` / `dumbbell` / `grouped-bar`，支持直读 `stat_suite.py` `compare2`/`paired`/`anova`/`regress`/`logistic` JSON 与 SHA-256 指纹核验）**，自动视觉质检输出 300 DPI PNG + 可编辑 PDF/SVG：
 
 | Skill | 定位与覆盖场景 |
 |---|---|
@@ -231,7 +231,7 @@ python skills/viz-shared/plot_cli.py raincloud --csv cleaned.csv --group group -
 python tests/smoke_plot_templates.py --all
 ```
 - **开箱可复现验证**：
-  - 轻量 5 阶段端到端闭环（[`examples/quick_demo/`](examples/quick_demo/README.md)）：支持 `--seed <N>` 切换随机种子验证全链路联动，与 46 项分域行为/统计学标准答案单测、54 套绘图模板全量冒烟、以及下方 PDE 动边界工程一同接入 Ubuntu + Windows 双平台 GitHub Actions CI。
+  - 轻量 5 阶段端到端闭环（[`examples/quick_demo/`](examples/quick_demo/README.md)）：支持 `--seed <N>` 切换随机种子验证全链路联动，与 49 项分域行为/统计学标准答案单测、54 套绘图模板全量冒烟、以及下方 PDE 动边界工程一同接入 Ubuntu + Windows 双平台 GitHub Actions CI。
   - **完整数学建模可复现工程**（[`examples/cumcm2026_a_drying/`](examples/cumcm2026_a_drying/README.md)）：圆柱形中药材热风烘干热质耦合非稳态 PDE 与随体动边界（Landau–ALE）求解套件。内置 `--mode synthetic` 零版权附件一键复现（自动定位本仓库 `skills/`，无需预装全局技能），~1 分钟内输出全部 4 份结果表、15 张 300 DPI PNG+SVG 图表、`frozen_numbers.json`、300+ 原生 Word OMML 公式论文并通过 `audit_paper.py` 0 错通关。
 - **HTML/SVG 高清渲染**（`plot-diagram`）：自动调用本机已安装的 Chrome 或 Microsoft Edge 无头模式（Linux 容器自动附加 `--no-sandbox` 兜底），无需额外安装浏览器驱动。
 - **Word 跨平台转 PDF 与视觉目检**（`office-word`）：Windows 装有 Microsoft Word 时优先走原生 COM 引擎（100% 忠实于 Office 分页、目录域与 OMML 渲染）；macOS / Linux 或未装 Office 时自动降级至 LibreOffice (`soffice --headless`) + `pymupdf`。

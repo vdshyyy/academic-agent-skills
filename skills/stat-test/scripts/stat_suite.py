@@ -585,6 +585,70 @@ def _compute_table_fingerprint(df: pd.DataFrame, cols: list[str], schema: str = 
     }
 
 
+def _prepare_regression_design(
+    df_raw: pd.DataFrame,
+    y_col: str,
+    x_cols: List[str],
+    cat_explicit: Optional[List[str]] = None,
+) -> Tuple[pd.DataFrame, pd.DataFrame, List[str], Dict[str, str], List[str]]:
+    """Build numeric design matrix supporting explicit (--categorical) or auto-detected string/category predictors.
+
+    Returns (df_clean_raw, X_df_no_const, design_cols, cat_ref_levels, const_x_cols).
+    """
+    cat_set = {c.strip() for c in (cat_explicit or []) if c.strip()}
+    unknown_cat = [c for c in cat_set if c not in x_cols]
+    if unknown_cat:
+        raise SystemExit(f"--categorical 包含不在 --x 中的列名: {unknown_cat}")
+
+    df_work = df_raw[[y_col] + x_cols].copy()
+    df_work[y_col] = pd.to_numeric(df_work[y_col], errors="coerce").replace([np.inf, -np.inf], np.nan)
+
+    detected_cats: List[str] = []
+    for c in x_cols:
+        s = df_work[c]
+        is_explicit = c in cat_set
+        if not is_explicit:
+            non_null = s.dropna()
+            if len(non_null) > 0 and (pd.api.types.is_object_dtype(s) or isinstance(s.dtype, pd.CategoricalDtype) or pd.api.types.is_string_dtype(s) or pd.api.types.is_bool_dtype(s)):
+                num_try = pd.to_numeric(non_null, errors="coerce")
+                # Only auto-treat as categorical when majority of non-null values are genuine non-numeric labels
+                if float(num_try.notna().mean()) < 0.5:
+                    is_explicit = True
+        if is_explicit:
+            detected_cats.append(c)
+            df_work[c] = s.where(s.notna(), np.nan).map(lambda v: str(v).strip() if pd.notna(v) else np.nan)
+            df_work.loc[df_work[c] == "", c] = np.nan
+        else:
+            df_work[c] = pd.to_numeric(s, errors="coerce").replace([np.inf, -np.inf], np.nan)
+
+    df_clean = df_work.dropna().reset_index(drop=True)
+    nobs = len(df_clean)
+
+    design_parts: List[pd.DataFrame] = []
+    design_cols: List[str] = []
+    cat_refs: Dict[str, str] = {}
+    const_x: List[str] = []
+
+    for c in x_cols:
+        if nobs == 0 or int(df_clean[c].nunique(dropna=True)) <= 1:
+            const_x.append(c)
+            continue
+        if c in detected_cats:
+            levels = sorted(df_clean[c].astype(str).unique().tolist())
+            ref_lv = levels[0]
+            cat_refs[c] = ref_lv
+            for lv in levels[1:]:
+                col_nm = f"{c}[{lv}]"
+                design_parts.append(pd.Series((df_clean[c].astype(str) == lv).astype(float), name=col_nm))
+                design_cols.append(col_nm)
+        else:
+            design_parts.append(df_clean[c].astype(float).rename(c))
+            design_cols.append(c)
+
+    X_df = pd.concat(design_parts, axis=1) if design_parts else pd.DataFrame(index=df_clean.index)
+    return df_clean, X_df, design_cols, cat_refs, const_x
+
+
 def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
     x_cols = [c.strip() for c in args.x.split(",") if c.strip()]
     if not x_cols:
@@ -593,20 +657,18 @@ def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
         raise SystemExit(f"regress 参数无效：--x 包含重复列名 {x_cols}")
     if args.y in x_cols:
         raise SystemExit(f"regress 参数无效：因变量 {args.y!r} 不能同时出现在自变量 --x 中")
+    cat_arg = [c.strip() for c in getattr(args, "categorical", "").split(",") if c.strip()] if getattr(args, "categorical", None) else []
     df_raw = _load(Path(args.input), args.sheet)[[args.y] + x_cols].copy()
-    for c in [args.y] + x_cols:
-        df_raw[c] = pd.to_numeric(df_raw[c], errors="coerce").replace([np.inf, -np.inf], np.nan)
-    df = df_raw.dropna()
+    df, X_design, design_cols, cat_refs, const_x = _prepare_regression_design(df_raw, args.y, x_cols, cat_arg)
     nobs = int(len(df))
-    p_pred = len(x_cols)
+    p_pred = len(design_cols)
 
     # Degeneracy guards before OLS/HC3/VIF
-    const_x = [c for c in x_cols if nobs == 0 or float(df[c].nunique(dropna=True)) <= 1]
     const_y = (nobs == 0 or float(df[args.y].nunique(dropna=True)) <= 1)
-    too_few = nobs <= p_pred + 1
+    too_few = nobs <= p_pred + 1 or p_pred == 0
     rank_deficient = False
     if not too_few and not const_x:
-        X_chk = sm.add_constant(df[x_cols].astype(float), has_constant="add")
+        X_chk = sm.add_constant(X_design.astype(float), has_constant="add")
         rank_deficient = int(np.linalg.matrix_rank(X_chk.to_numpy(dtype=float))) < X_chk.shape[1]
 
     if too_few or const_y or const_x or rank_deficient:
@@ -622,13 +684,14 @@ def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
         msg = "；".join(reasons)
         L = [f"# 多元线性回归与诊断报告（因变量 `{args.y}`，$n = {nobs}$）\n", f"> ⚠️ **退化拒绝**：无法进行 OLS / HC3 推断——{msg}。\n"]
         payload = _json_safe({
-            "command": "regress", "y_col": args.y, "x_cols": x_cols, "nobs": nobs,
+            "command": "regress", "y_col": args.y, "x_cols": x_cols, "design_cols": design_cols,
+            "categorical_reference_levels": cat_refs, "nobs": nobs,
             "inferable": False, "degenerate_reason": msg, "coefficients": [],
         })
         return "\n".join(L), payload
 
     y = df[args.y].astype(float)
-    X = sm.add_constant(df[x_cols].astype(float), has_constant="add")
+    X = sm.add_constant(X_design.astype(float), has_constant="add")
     ols = sm.OLS(y, X).fit()
     resid_norm = float(np.linalg.norm(ols.resid))
     endog_norm = max(1.0, float(np.linalg.norm(ols.model.endog)))
@@ -666,7 +729,7 @@ def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
         return _build_perfect_fit_return(f"回归残差诊断不可用（{exc}）")
 
     y_z = (y - y.mean()) / y.std(ddof=1)
-    X_z = sm.add_constant((df[x_cols].astype(float) - df[x_cols].mean()) / df[x_cols].std(ddof=1), has_constant="add")
+    X_z = sm.add_constant((X_design.astype(float) - X_design.mean()) / X_design.std(ddof=1), has_constant="add")
     std_betas = sm.OLS(y_z, X_z).fit().params
 
     L = [f"# 多元线性回归与诊断报告（因变量 `{args.y}`，$n = {int(ols.nobs)}$）\n"]
@@ -711,12 +774,17 @@ def _regress_core(args) -> Tuple[str, Dict[str, Any]]:
             "vif": None if name == "const" else float(vif_map.get(name, np.nan)),
         })
 
+    if cat_refs:
+        ref_txt = "；".join(f"`{k}`（参照={v}）" for k, v in cat_refs.items())
+        L.append(f"- **分类自变量哑变量编码**：{ref_txt}")
     L.append("\n> 诊断画图提示：请调用 `plot-sci` 模板 3（回归诊断四联图：残差/Q-Q/Scale-Location/Cook 距离）做可视化目检。")
     payload = _json_safe({
         "command": "regress",
         "inferable": True,
         "y_col": args.y,
         "x_cols": x_cols,
+        "design_cols": design_cols,
+        "categorical_reference_levels": cat_refs,
         "nobs": int(ols.nobs),
         "data_signature": _compute_table_fingerprint(df, [args.y] + x_cols, schema="regress_cols_sha256_v1"),
         "r_squared": float(ols.rsquared),
@@ -1117,12 +1185,11 @@ def _logistic_core(args) -> Tuple[str, Dict[str, Any]]:
     if args.y in x_cols:
         raise SystemExit(f"logistic 参数无效：因变量 {args.y!r} 不能同时出现在自变量 --x 中")
 
+    cat_arg = [c.strip() for c in getattr(args, "categorical", "").split(",") if c.strip()] if getattr(args, "categorical", None) else []
     df_raw = _load(Path(args.input), args.sheet)[[args.y] + x_cols].copy()
-    for c in [args.y] + x_cols:
-        df_raw[c] = pd.to_numeric(df_raw[c], errors="coerce").replace([np.inf, -np.inf], np.nan)
-    df = df_raw.dropna()
+    df, X_design, design_cols, cat_refs, const_x = _prepare_regression_design(df_raw, args.y, x_cols, cat_arg)
     nobs = int(len(df))
-    p_pred = len(x_cols)
+    p_pred = len(design_cols)
 
     y_vals = df[args.y].to_numpy(dtype=float) if nobs > 0 else np.array([], dtype=float)
     non_binary = nobs > 0 and not np.all(np.isin(y_vals, [0.0, 1.0]))
@@ -1132,12 +1199,11 @@ def _logistic_core(args) -> Tuple[str, Dict[str, Any]]:
 
     n_pos = int(np.sum(y_vals == 1.0)) if nobs > 0 else 0
     n_neg = int(np.sum(y_vals == 0.0)) if nobs > 0 else 0
-    const_x = [c for c in x_cols if nobs == 0 or float(df[c].nunique(dropna=True)) <= 1]
     single_class = (n_pos == 0 or n_neg == 0)
-    too_few = nobs <= p_pred + 1
+    too_few = nobs <= p_pred + 1 or p_pred == 0
     rank_deficient = False
     if not too_few and not const_x and not single_class:
-        X_chk = sm.add_constant(df[x_cols].astype(float), has_constant="add")
+        X_chk = sm.add_constant(X_design.astype(float), has_constant="add")
         rank_deficient = int(np.linalg.matrix_rank(X_chk.to_numpy(dtype=float))) < X_chk.shape[1]
 
     if too_few or single_class or const_x or rank_deficient:
@@ -1160,7 +1226,7 @@ def _logistic_core(args) -> Tuple[str, Dict[str, Any]]:
         return "\n".join(L), payload
 
     y = df[args.y].astype(float)
-    X = sm.add_constant(df[x_cols].astype(float), has_constant="add")
+    X = sm.add_constant(X_design.astype(float), has_constant="add")
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -1189,7 +1255,7 @@ def _logistic_core(args) -> Tuple[str, Dict[str, Any]]:
     ci_df = res.conf_int(alpha=0.05)
 
     vif_map: Dict[str, float] = {}
-    if len(x_cols) >= 2:
+    if len(design_cols) >= 2:
         X_mat = X.to_numpy(dtype=float)
         for idx_v, nm in enumerate(X.columns):
             if nm != "const":
@@ -1223,10 +1289,16 @@ def _logistic_core(args) -> Tuple[str, Dict[str, Any]]:
             "vif": vf,
         })
 
+    if cat_refs:
+        ref_txt = "；".join(f"`{k}`（参照={v}）" for k, v in cat_refs.items())
+        L.append(f"\n- **分类自变量哑变量编码**：{ref_txt}")
+
     payload = _json_safe({
         "command": "logistic",
         "y_col": args.y,
         "x_cols": x_cols,
+        "design_cols": design_cols,
+        "categorical_reference_levels": cat_refs,
         "nobs": nobs,
         "data_signature": _compute_table_fingerprint(df, [args.y] + x_cols, schema="logistic_cols_sha256_v1"),
         "n_pos": n_pos,
@@ -1478,6 +1550,19 @@ def _ts_diag_core(args) -> Tuple[str, Dict]:
             n_dup_t = int(df["_sort_key"].dropna().duplicated().sum())
             if n_dup_t > 0:
                 time_warnings.append(f"时间列存在 {n_dup_t} 条重复时间戳，请核对是否混入多实体面板")
+            # Detect irregular time intervals / missing periods
+            sk = df["_sort_key"].dropna()
+            if len(sk) >= 4:
+                raw_diffs = sk.diff().dropna()
+                if pd.api.types.is_timedelta64_dtype(raw_diffs):
+                    step_vals = raw_diffs.dt.total_seconds().to_numpy(dtype=float)
+                else:
+                    step_vals = pd.to_numeric(raw_diffs, errors="coerce").dropna().to_numpy(dtype=float)
+                pos_steps = step_vals[step_vals > 0]
+                if len(pos_steps) >= 3:
+                    med_step = float(np.median(pos_steps))
+                    if med_step > 0 and (float(np.max(pos_steps)) > 1.5 * med_step or float(np.min(pos_steps)) < 0.5 * med_step):
+                        time_warnings.append("时间列存在不等间隔或缺期，常规等距差分与滞后阶解读需结合真实时间频率核对")
         df = df.drop(columns=["_sort_key"])
 
     raw_n = len(df)
@@ -1549,6 +1634,40 @@ def _ts_diag_core(args) -> Tuple[str, Dict]:
     sig_acf = [i for i in range(1, len(acf_vals)) if abs(float(acf_vals[i])) > band_95]
     sig_pacf = [i for i in range(1, len(pacf_vals)) if abs(float(pacf_vals[i])) > band_95]
 
+    # When level series is non-stationary and diff1 was computed, also run Ljung-Box + ACF/PACF on Δy_t for Box-Jenkins identification
+    diff1_lb_payload = None
+    diff1_ap_payload = None
+    if diff1_res is not None:
+        dy = np.diff(y)
+        nd = len(dy)
+        if nd >= 10 and float(np.std(dy, ddof=1)) > 0.0:
+            d_max_lag = max(1, min(max_lag, max(1, nd // 2 - 2)))
+            dlb_df = acorr_ljungbox(dy, lags=list(range(1, d_max_lag + 1)), return_df=True)
+            dlb_rows = [
+                {"lag": int(lag), "lb_stat": float(row["lb_stat"]), "p_value": float(row["lb_pvalue"])}
+                for lag, row in dlb_df.iterrows()
+            ]
+            dlb_final = dlb_rows[-1]
+            d_acf = acf(dy, nlags=d_max_lag, fft=False)
+            d_pacf = pacf(dy, nlags=d_max_lag, method="ywm")
+            d_band = 1.96 / math.sqrt(nd)
+            d_sig_acf = [i for i in range(1, len(d_acf)) if abs(float(d_acf[i])) > d_band]
+            d_sig_pacf = [i for i in range(1, len(d_pacf)) if abs(float(d_pacf[i])) > d_band]
+            diff1_lb_payload = {
+                "max_lag": d_max_lag,
+                "final_stat": dlb_final["lb_stat"],
+                "final_p_value": dlb_final["p_value"],
+                "is_white_noise_05": bool(dlb_final["p_value"] >= 0.05),
+                "lags": dlb_rows,
+            }
+            diff1_ap_payload = {
+                "bartlett_band_95": d_band,
+                "acf": [float(v) for v in d_acf],
+                "pacf": [float(v) for v in d_pacf],
+                "significant_acf_lags": d_sig_acf,
+                "significant_pacf_lags": d_sig_pacf,
+            }
+
     L.append(f"- **描述统计**：均值 = {float(np.mean(y)):.4f}，标准差 = {y_std:.4f}，范围 = [{float(np.min(y)):.4f}, {float(np.max(y)):.4f}]")
     L.append("\n## 一、双检验平稳性诊断（ADF × KPSS）\n")
     L.append("| 序列 | 检验 | 统计量 | $p$ 值 | 滞后阶 | 5% 临界值 | 结论 |")
@@ -1578,6 +1697,18 @@ def _ts_diag_core(args) -> Tuple[str, Dict]:
         lg = row["lag"]
         L.append(f"| {lg} | {float(acf_vals[lg]):+.4f} | {float(pacf_vals[lg]):+.4f} | {row['lb_stat']:.3f} | {_fmt_p(row['p_value'])} |")
 
+    if diff1_lb_payload is not None and diff1_ap_payload is not None:
+        dml = diff1_lb_payload["max_lag"]
+        L.append(f"\n## 三、一阶差分序列 $\\Delta y_t$ 白噪声与自相关诊断（Box-Jenkins 定阶参考，最大滞后 {dml}）\n")
+        L.append(
+            f"- **差分序列 Ljung-Box（lag = {dml}）**：$Q({dml}) = {diff1_lb_payload['final_stat']:.3f}$，$p$ {_fmt_p(diff1_lb_payload['final_p_value'])} → "
+            f"{'未拒绝白噪声（提示纯随机游走 ARIMA(0,1,0)）' if diff1_lb_payload['is_white_noise_05'] else '拒绝白噪声（差分后仍存在显著 AR/MA 结构，可据下表定 p/q）'}。"
+        )
+        L.append(
+            f"- **差分 Bartlett 95% 显著带**：$\\pm {diff1_ap_payload['bartlett_band_95']:.3f}$；"
+            f"显著 ACF 滞后 = `{diff1_ap_payload['significant_acf_lags'][:8]}`，显著 PACF 滞后 = `{diff1_ap_payload['significant_pacf_lags'][:8]}`。"
+        )
+
     payload = _json_safe({
         "command": "ts-diag",
         "value_col": args.value,
@@ -1606,6 +1737,8 @@ def _ts_diag_core(args) -> Tuple[str, Dict]:
             "significant_acf_lags": sig_acf,
             "significant_pacf_lags": sig_pacf,
         },
+        "diff1_ljung_box": diff1_lb_payload,
+        "diff1_acf_pacf": diff1_ap_payload,
     })
     return "\n".join(L), payload
 
@@ -1673,19 +1806,21 @@ def main() -> None:
     px.add_argument("--out", default=None)
     px.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
 
-    pr = sub.add_parser("regress", help="多元线性回归 + HC3 稳健标准误 + BP/VIF/DW 诊断")
+    pr = sub.add_parser("regress", help="多元线性回归 + HC3 稳健标准误 + BP/VIF/DW 诊断（支持分类自变量自动哑变量）")
     pr.add_argument("input")
     pr.add_argument("--y", required=True)
-    pr.add_argument("--x", required=True, help="自变量列名，逗号分隔")
+    pr.add_argument("--x", required=True, help="自变量列名，逗号分隔（字符型因子自动哑变量编码）")
+    pr.add_argument("--categorical", default=None, help="可选：显式指定为分类自变量的列名，逗号分隔（如数值型编码组别）")
     pr.add_argument("--ordered", action="store_true", help="行按时间/顺序排列时启用 Durbin-Watson 诊断")
     pr.add_argument("--sheet", default=None)
     pr.add_argument("--out", default=None)
     pr.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")
 
-    plog = sub.add_parser("logistic", help="二分类 Logistic 回归（OR + 95% CI + LLR + McFadden R² + AUC + Brier + 分离守卫）")
+    plog = sub.add_parser("logistic", help="二分类 Logistic 回归（OR + 95% CI + LLR + McFadden R² + AUC + Brier + 分类自变量）")
     plog.add_argument("input")
     plog.add_argument("--y", required=True, help="二分类 0/1 因变量列名")
-    plog.add_argument("--x", required=True, help="自变量列名，逗号分隔")
+    plog.add_argument("--x", required=True, help="自变量列名，逗号分隔（字符型因子自动哑变量编码）")
+    plog.add_argument("--categorical", default=None, help="可选：显式指定为分类自变量的列名，逗号分隔")
     plog.add_argument("--sheet", default=None)
     plog.add_argument("--out", default=None)
     plog.add_argument("--json-out", default=None, help="可选：导出结构化统计结果 JSON")

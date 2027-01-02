@@ -190,6 +190,39 @@ class TestOfficeAndInfraSkills(unittest.TestCase):
             self.assertTrue(extents, "Expected drawing extent in docx")
             self.assertGreater(max(extents), 500 * 9525, f"Tall portrait diagram was crushed: {extents}")
 
+    def test_v340_new_doc_adaptive_wide_table_column_widths(self):
+        """v3.4.0: >=3-column pipe tables allocate content-weighted column widths (wide CI col > narrow VIF col)."""
+        import zipfile
+        import xml.etree.ElementTree as ET
+
+        ow_dir = REPO_ROOT / "skills/office-word"
+        if not (ow_dir / "node_modules/docx").is_dir():
+            self.skipTest("office-word node_modules absent")
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            p_md = td / "wide_tbl.md"
+            p_md.write_text(
+                "# 回归表自适应列宽测试\n\n"
+                "表 1 回归系数汇总\n\n"
+                "| 变量 | B | OLS 95% CI | HC3 95% CI | p | VIF |\n"
+                "|---|---|---|---|---|---|\n"
+                "| `region[West]` | +2.4102 | [+2.1105, +2.7099] | [+2.0912, +2.7292] | <0.001 | 1.12 |\n",
+                encoding="utf-8",
+            )
+            p_docx = td / "wide_tbl.docx"
+            r = subprocess.run(["node", str(ow_dir / "scripts/new_doc.js"), str(p_md), str(p_docx)], capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            w_ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+            with zipfile.ZipFile(p_docx) as zf:
+                root = ET.fromstring(zf.read("word/document.xml"))
+            tbls = list(root.iter(f"{w_ns}tbl"))
+            self.assertTrue(tbls)
+            grid_ws = [int(gc.attrib[f"{w_ns}w"]) for gc in tbls[0].iter(f"{w_ns}gridCol")]
+            self.assertEqual(len(grid_ws), 6)
+            self.assertEqual(sum(grid_ws), 9070)
+            # Column 2 (OLS 95% CI) must be strictly wider than Column 5 (VIF)
+            self.assertGreater(grid_ws[2], grid_ws[5] * 1.4, f"Expected wide CI col > 1.4x VIF col, got {grid_ws}")
+
     def test_doctor_json_output(self):
         """doctor.py --json must always emit valid structured JSON without crashing."""
         res = subprocess.run(

@@ -56,13 +56,13 @@ python "$ST/scripts/stat_suite.py" corr data.csv --x 投入 --y 产出 --out res
 # 分类变量列联表独立性检验（Pearson χ² + 2×2 Fisher 精确 / R×C 蒙特卡洛精确 + Cramér's V & OR）
 python "$ST/scripts/stat_suite.py" crosstab data.csv --row 干预组 --col 是否有效 --out results/crosstab_report.md --json-out results/crosstab_result.json
 
-# 多元线性回归与诊断（OLS + HC3 稳健标准误 + Koenker BP + VIF + 可选 --ordered DW，直连 plot_cli.py forest）
-python "$ST/scripts/stat_suite.py" regress data.csv --y 综合得分 --x 年龄,月收入,转化率 --out results/reg_report.md --json-out results/reg_result.json
+# 多元线性回归与诊断（OLS + HC3 稳健标准误 + Koenker BP + VIF + 分类自变量自动哑变量，直连 plot_cli.py forest）
+python "$ST/scripts/stat_suite.py" regress data.csv --y 综合得分 --x 年龄,性别,月收入 [--categorical 组别] --out results/reg_report.md --json-out results/reg_result.json
 
-# 二分类 Logistic 回归（OR + 95% CI + Wald/LR p + McFadden 伪 R² + ROC-AUC + Brier 校准 + 完全分离拦截）
-python "$ST/scripts/stat_suite.py" logistic data.csv --y 是否复发 --x 年龄,指标A,指标B --out results/logit_report.md --json-out results/logit_result.json
+# 二分类 Logistic 回归（OR + 95% CI + Wald/LR p + McFadden 伪 R² + ROC-AUC + Brier + 分类自变量，直连 plot_cli.py forest OR 森林图）
+python "$ST/scripts/stat_suite.py" logistic data.csv --y 是否复发 --x 年龄,性别,指标A [--categorical 分期] --out results/logit_report.md --json-out results/logit_result.json
 
-# 时间序列平稳性与自相关诊断（ADF + KPSS 双检 + 一阶差分复检 + Ljung-Box + ACF/PACF）
+# 时间序列平稳性与自相关诊断（ADF + KPSS 双检 + 一阶差分复检与 Δy_t ACF/PACF + Ljung-Box + 不等间隔检测）
 python "$ST/scripts/stat_suite.py" ts-diag series.csv --value 销量 --time 日期 --out results/ts_report.md --json-out results/ts_result.json
 
 # 先验样本量与敏感性功效分析（t 检验 / ANOVA）

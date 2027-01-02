@@ -868,12 +868,39 @@ function buildContentFromMarkdown(markdownPath) {
           content.push(tableCaption(normalizeCaptionText(lines[prevIdx].trim())));
         }
       }
-      const columnWidths = headers.length === 2
-        ? [2200, CONTENT_W - 2200]
-        : Array(headers.length).fill(globalThis.Math.floor(CONTENT_W / headers.length));
-      if (headers.length > 2) {
-        columnWidths[columnWidths.length - 1] = CONTENT_W - columnWidths.slice(0, -1).reduce((sum, n) => sum + n, 0);
-      }
+      const computeColumnWidths = (hdrs, rws) => {
+        const nCols = hdrs.length;
+        if (nCols === 2) return [2200, CONTENT_W - 2200];
+        const visLen = (s) => {
+          const clean = String(s || '').replace(/\*\*|`/g, '').replace(/\$[^$]*\$/g, (m) => m.slice(1, -1));
+          let w = 0;
+          for (const ch of clean) {
+            w += /[\u4e00-\u9fff\uff00-\uffef]/.test(ch) ? 1.85 : 1.0;
+          }
+          return globalThis.Math.max(w, 3.0);
+        };
+        const rawWeights = hdrs.map((h, ci) => {
+          let maxW = visLen(h);
+          for (const r of rws) {
+            maxW = globalThis.Math.max(maxW, visLen(r[ci]));
+          }
+          // Cap extreme outliers while preserving proportional room for CI / description columns
+          return globalThis.Math.min(maxW, 34);
+        });
+        const minW = globalThis.Math.min(720, globalThis.Math.floor((CONTENT_W / nCols) * 0.62));
+        const pool = globalThis.Math.max(CONTENT_W - minW * nCols, 0);
+        const wSum = rawWeights.reduce((a, b) => a + b, 0) || 1;
+        const widths = rawWeights.map((w) => minW + globalThis.Math.floor((pool * w) / wSum));
+        const used = widths.reduce((a, b) => a + b, 0);
+        // Add rounding remainder to widest column
+        let maxIdx = 0;
+        for (let k = 1; k < widths.length; k += 1) {
+          if (widths[k] > widths[maxIdx]) maxIdx = k;
+        }
+        widths[maxIdx] += CONTENT_W - used;
+        return widths;
+      };
+      const columnWidths = computeColumnWidths(headers, rows);
       content.push(threeLineTable(headers, rows, columnWidths));
       i = nextIndex;
       continue;
